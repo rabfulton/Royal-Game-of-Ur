@@ -175,6 +175,7 @@ set(texture_files
     assets/textures/Table_roughness.png
 )
 qt_add_resources(royal-game-of-ur textures PREFIX "/textures" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/textures" FILES ${texture_files})
+qt_add_resources(royal-game-of-ur icons PREFIX "/icons" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons" FILES assets/icons/royal-game-of-ur.png)
 target_link_libraries(royal-game-of-ur PRIVATE ur_core ur_ai Qt6::Quick Qt6::Quick3D Qt6::Multimedia)
 
 if(BUILD_TESTING)
@@ -225,6 +226,8 @@ if(WIN32)
 endif()
 
 install(FILES packaging/royal-game-of-ur.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/royal-game-of-ur.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES assets/icons/royal-game-of-ur.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
 install(FILES LICENSE THIRD_PARTY_LICENSES.md LICENSES/GPL-3.0-only.txt
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/royal-game-of-ur)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/royal-game-of-ur RENAME copyright)

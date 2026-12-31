@@ -6,6 +6,8 @@ package_format=${2:?Expected DEB or RPM}
 mkdir -p "$output_dir"
 echo "Checking installed files for $package_format..."
 test -x /usr/bin/royal-game-of-ur
+test -f /usr/share/icons/hicolor/scalable/apps/royal-game-of-ur.svg
+test -f /usr/share/icons/hicolor/256x256/apps/royal-game-of-ur.png
 test -f /usr/share/licenses/royal-game-of-ur/LICENSE
 test -f /usr/share/licenses/royal-game-of-ur/THIRD_PARTY_LICENSES.md
 test -f /usr/share/licenses/royal-game-of-ur/GPL-3.0-only.txt

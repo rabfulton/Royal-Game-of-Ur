@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -33,6 +34,8 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("RoyalGameOfUr"));
     QCoreApplication::setOrganizationName(QStringLiteral("RoyalGameOfUr"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("royal-game-of-ur"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/royal-game-of-ur.png")));
 
     const auto arguments = app.arguments().mid(1);
 #ifdef UR_INTEL_PROFILE

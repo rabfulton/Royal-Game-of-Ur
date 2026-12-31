@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="timber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4e2e1d"/>
+      <stop offset="50%" stop-color="#2c1911"/>
+      <stop offset="100%" stop-color="#170d09"/>
+    </linearGradient>
+    <linearGradient id="lapisFrame" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#2c56a0"/>
+      <stop offset="48%" stop-color="#18346b"/>
+      <stop offset="100%" stop-color="#0e2046"/>
+    </linearGradient>
+    <linearGradient id="shellBg" x1="0.12" y1="0.08" x2="0.88" y2="0.94">
+      <stop offset="0%" stop-color="#f6e9cc"/>
+      <stop offset="55%" stop-color="#e5d0a6"/>
+      <stop offset="100%" stop-color="#cbb080"/>
+    </linearGradient>
+    <radialGradient id="shellGlow" cx="0.35" cy="0.3" r="0.7">
+      <stop offset="0%" stop-color="#fff8e6" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#7a5628" stop-opacity="0.14"/>
+    </radialGradient>
+    <linearGradient id="redPetal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d44d31"/>
+      <stop offset="65%" stop-color="#a8321c"/>
+      <stop offset="100%" stop-color="#7d2111"/>
+    </linearGradient>
+    <linearGradient id="bluePetal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2f5eb0"/>
+      <stop offset="65%" stop-color="#193875"/>
+      <stop offset="100%" stop-color="#10254f"/>
+    </linearGradient>
+    <radialGradient id="centerRed" cx="0.38" cy="0.35" r="0.65">
+      <stop offset="0%" stop-color="#dc5739"/>
+      <stop offset="100%" stop-color="#8b2514"/>
+    </radialGradient>
+    <g id="petalRed">
+      <path d="M 0,-38 C 25,-56 34,-108 21,-134 C 13,-149 -13,-149 -21,-134 C -34,-108 -25,-56 0,-38 Z"
+            fill="url(#redPetal)" stroke="#211513" stroke-width="6.5" stroke-linejoin="round"/>
+      <circle cx="0" cy="-118" r="5.5" fill="#f5e6c4" stroke="#211513" stroke-width="2.5"/>
+    </g>
+    <g id="petalBlue">
+      <path d="M 0,-38 C 24,-56 33,-104 20,-130 C 12,-145 -12,-145 -20,-130 C -33,-104 -24,-56 0,-38 Z"
+            fill="url(#bluePetal)" stroke="#211513" stroke-width="6.5" stroke-linejoin="round"/>
+      <circle cx="0" cy="-115" r="5.2" fill="#f5e6c4" stroke="#211513" stroke-width="2.5"/>
+    </g>
+    <g id="cornerEye">
+      <circle cx="0" cy="0" r="24" fill="#211513"/>
+      <circle cx="0" cy="0" r="18.5" fill="url(#bluePetal)"/>
+      <circle cx="0" cy="0" r="7.5" fill="#f5e6c4" stroke="#211513" stroke-width="2.5"/>
+    </g>
+  </defs>
+
+  <!-- Outer oiled-timber & bitumen case -->
+  <rect x="20" y="20" width="472" height="472" rx="92" fill="url(#timber)"/>
+  <rect x="23" y="23" width="466" height="466" rx="89" fill="none" stroke="#805737" stroke-opacity="0.38" stroke-width="3"/>
+
+  <!-- Lapis lazuli border frame -->
+  <rect x="38" y="38" width="436" height="436" rx="76" fill="url(#lapisFrame)" stroke="#1b110e" stroke-width="4"/>
+  <!-- Subtle gold pyrite flecks in the lapis -->
+  <g fill="#e2b963" opacity="0.55">
+    <circle cx="94" cy="56" r="2.6"/>
+    <circle cx="388" cy="59" r="2.1"/>
+    <circle cx="456" cy="148" r="2.4"/>
+    <circle cx="56" cy="342" r="2.2"/>
+    <circle cx="452" cy="390" r="2.5"/>
+    <circle cx="156" cy="456" r="2.0"/>
+    <circle cx="348" cy="454" r="2.4"/>
+  </g>
+  <rect x="41" y="41" width="430" height="430" rx="73" fill="none" stroke="#7aa4eb" stroke-opacity="0.22" stroke-width="3"/>
+
+  <!-- Bitumen mortar recess -->
+  <rect x="72" y="72" width="368" height="368" rx="48" fill="#1e1412"/>
+
+  <!-- River shell inlaid plaque -->
+  <rect x="84" y="84" width="344" height="344" rx="38" fill="url(#shellBg)"/>
+  <rect x="84" y="84" width="344" height="344" rx="38" fill="url(#shellGlow)"/>
+  <rect x="87" y="87" width="338" height="338" rx="35" fill="none" stroke="#fff9eb" stroke-opacity="0.55" stroke-width="3"/>
+
+  <!-- Four corner lapis eyes -->
+  <use href="#cornerEye" x="130" y="130"/>
+  <use href="#cornerEye" x="382" y="130"/>
+  <use href="#cornerEye" x="130" y="382"/>
+  <use href="#cornerEye" x="382" y="382"/>
+
+  <!-- Eight-petaled Royal Ur rosette -->
+  <g transform="translate(256 256)">
+    <use href="#petalBlue" transform="rotate(45)"/>
+    <use href="#petalBlue" transform="rotate(135)"/>
+    <use href="#petalBlue" transform="rotate(225)"/>
+    <use href="#petalBlue" transform="rotate(315)"/>
+    <use href="#petalRed" transform="rotate(0)"/>
+    <use href="#petalRed" transform="rotate(90)"/>
+    <use href="#petalRed" transform="rotate(180)"/>
+    <use href="#petalRed" transform="rotate(270)"/>
+
+    <!-- Central rosette boss -->
+    <circle cx="0" cy="0" r="44" fill="#211513"/>
+    <circle cx="0" cy="0" r="36" fill="#f3e3c1"/>
+    <circle cx="0" cy="0" r="28" fill="#211513"/>
+    <circle cx="0" cy="0" r="23" fill="url(#centerRed)"/>
+    <circle cx="0" cy="0" r="9" fill="#f7ead0" stroke="#211513" stroke-width="2.5"/>
+  </g>
+</svg>
