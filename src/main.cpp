@@ -9,6 +9,8 @@
 #include <QSGRendererInterface>
 #include <QTimer>
 
+#include <cstdio>
+
 int main(int argc, char *argv[])
 {
     bool smokeTest = false;
@@ -20,6 +22,8 @@ int main(int argc, char *argv[])
         qputenv("UR_NO_AUDIO", "1");
         qputenv("UR_NO_SETTINGS", "1");
         qputenv("UR_SMOKE_TEST", "1");
+        std::fprintf(stderr, "[smoke-test] starting\n");
+        std::fflush(stderr);
     }
 
     QGuiApplication app(argc, argv);
@@ -34,24 +38,32 @@ int main(int argc, char *argv[])
     engine.loadFromModule("RoyalGameOfUr", "Main");
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
     if (!window) {
-        qCritical() << "Failed to load Main QML window";
+        std::fprintf(stderr, "[smoke-test] failed to load Main QML window\n");
+        std::fflush(stderr);
         return 1;
     }
 
     if (smokeTest) {
         const auto api = window->rendererInterface()->graphicsApi();
+        std::fprintf(stderr, "[smoke-test] loaded window, graphicsApi=%d\n", static_cast<int>(api));
+        std::fflush(stderr);
         if (!QSGRendererInterface::isApiRhiBased(api)) {
-            qCritical() << "Smoke test requires an RHI graphics backend, got" << api;
+            std::fprintf(stderr, "[smoke-test] non-RHI graphics backend\n");
+            std::fflush(stderr);
             return 3;
         }
         // Keep the smoke-test viewport compact for CPU software renderers (WARP / llvmpipe)
         // while still exercising deployed QML imports, embedded assets and the RHI pipeline.
         window->setMinimumSize(QSize(320, 200));
         window->resize(480, 300);
-        QObject::connect(window, &QQuickWindow::frameSwapped, &app,
-                         &QCoreApplication::quit, Qt::QueuedConnection);
+        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
+            std::fprintf(stderr, "[smoke-test] frameSwapped\n");
+            std::fflush(stderr);
+            app.quit();
+        }, Qt::QueuedConnection);
         QTimer::singleShot(45000, &app, [] {
-            qCritical() << "Smoke test timed out waiting for first rendered frame";
+            std::fprintf(stderr, "[smoke-test] timed out waiting for first rendered frame\n");
+            std::fflush(stderr);
             QCoreApplication::exit(2);
         });
         window->update();

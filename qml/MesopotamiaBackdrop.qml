@@ -49,10 +49,10 @@ Node {
         normalStrength: envRoot.preset.tableRelief
         roughnessMap: tableRoughnessTex
         roughness: 1.0
-        heightMap: tableHeightTex
+        heightMap: envRoot.highRelief ? tableHeightTex : null
         heightAmount: envRoot.highRelief ? 0.0022 : 0.0
-        minHeightMapSamples: 8
-        maxHeightMapSamples: 24
+        minHeightMapSamples: 6
+        maxHeightMapSamples: 16
         specularAmount: 0.34
     }
 

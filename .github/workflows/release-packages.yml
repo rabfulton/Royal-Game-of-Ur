@@ -134,6 +134,8 @@ jobs:
           UR_NO_AUDIO: '1'
           QSG_RHI_BACKEND: d3d11
           QSG_RHI_PREFER_SOFTWARE_RENDERER: '1'
+          QSG_INFO: '1'
+          QT_FORCE_STDERR_LOGGING: '1'
         run: |
           $zips = @(Get-ChildItem -Path .\dist -Filter '*-windows-x86_64.zip')
           if ($zips.Count -ne 1) {
@@ -147,9 +149,16 @@ jobs:
             }
           }
           $exe = Join-Path $root 'bin\royal-game-of-ur.exe'
-          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $root -PassThru
-          if (-not $process.WaitForExit(60000)) {
+          $stdout = Join-Path $PWD 'smoke-stdout.log'
+          $stderr = Join-Path $PWD 'smoke-stderr.log'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $root -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+          $exited = $process.WaitForExit(60000)
+          if (-not $exited) {
             $process.Kill()
+          }
+          if (Test-Path $stdout) { Get-Content $stdout }
+          if (Test-Path $stderr) { Get-Content $stderr }
+          if (-not $exited) {
             throw 'The packaged application timed out.'
           }
           if ($process.ExitCode -ne 0) {

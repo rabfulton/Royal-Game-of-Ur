@@ -320,7 +320,7 @@ Item {
             probeExposure: sceneRoot.environmentPreset.probeExposure
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: sceneRoot.lowQuality ? SceneEnvironment.Medium : SceneEnvironment.High
-            specularAAEnabled: true
+            specularAAEnabled: !sceneRoot.lowQuality
             aoEnabled: !sceneRoot.lowQuality
             aoDistance: 12
             aoStrength: 46
@@ -331,7 +331,7 @@ Item {
 
             exposure: sceneRoot.environmentPreset.exposure
             whitePoint: sceneRoot.environmentPreset.whitePoint
-            colorAdjustmentsEnabled: true
+            colorAdjustmentsEnabled: !sceneRoot.lowQuality
             adjustmentSaturation: sceneRoot.environmentPreset.saturation
             vignetteEnabled: !sceneRoot.lowQuality
             vignetteColor: "#180f0a"
