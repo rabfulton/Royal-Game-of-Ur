@@ -2,6 +2,7 @@
 #include "match_controller.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QTemporaryDir>
 #include <cmath>
 #include <iostream>
@@ -124,6 +125,71 @@ void test_controller_skip_and_save_resume()
     check(resumed.turnNumber() == expectedTurn, "Resumed turn number matches");
 }
 
+void test_capture_clicking_opponent_counter()
+{
+    QTemporaryDir tempDir;
+    check(tempDir.isValid(), "Created temporary directory for capture click test");
+
+    // Craft a saved match where Lower is on step 5, Upper is on step 7, and Lower rolls 2!
+    ur::MatchRecord rec;
+    rec.mode = "two_players";
+    rec.skip_opening_roll_off = true;
+    rec.first_roller = ur::Side::lower;
+    // Lower enters on 4 (rosette -> bonus roll), moves 4->5 (roll 1), turn to Upper;
+    // Upper enters on 4 (rosette -> bonus roll), moves 4->7 (roll 3), turn to Lower;
+    // Lower rolls 2 (pattern 3) -> 5 captures 7!
+    rec.actions = {
+        ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(15)), // Lower rolls 4
+        ur::RecordedAction::make_move(0, 4),                           // Lower 0->4 (rosette)
+        ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(1)),  // Lower rolls 1
+        ur::RecordedAction::make_move(4, 5),                           // Lower 4->5
+        ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(15)), // Upper rolls 4
+        ur::RecordedAction::make_move(0, 4),                           // Upper 0->4 (rosette)
+        ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(7)),  // Upper rolls 3
+        ur::RecordedAction::make_move(4, 7),                           // Upper 4->7
+        ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(3)),  // Lower rolls 2 -> 5 can capture 7!
+    };
+
+    const QString savePath = tempDir.path() + QStringLiteral("/autosave.json");
+    {
+        QFile f(savePath);
+        check(f.open(QIODevice::WriteOnly), "Opened capture test save file");
+        const std::string json = ur::serialize_match_json(rec);
+        f.write(json.data(), static_cast<qint64>(json.size()));
+    }
+
+    MatchController ctrl;
+    ctrl.setSaveDirectory(tempDir.path());
+    ctrl.resumeSavedMatch();
+
+    check(ctrl.phase() == static_cast<int>(ur::Phase::AwaitingMove), "Resumed into capture position");
+    check(ctrl.upperReserve() == 6, "Upper has 1 piece on board (6 in reserve)");
+
+    // Find the pieceId of Lower's counter on step 5 and Upper's counter on step 7.
+    int lowerId = -1;
+    int upperId = -1;
+    auto *model = ctrl.counters();
+    for (int i = 0; i < model->rowCount(); ++i) {
+        const QModelIndex idx = model->index(i, 0);
+        const int side = model->data(idx, CounterModel::SideRole).toInt();
+        const int step = model->data(idx, CounterModel::StepRole).toInt();
+        const int pid = model->data(idx, CounterModel::PieceIdRole).toInt();
+        if (side == 1 && step == 5) lowerId = pid;
+        if (side == 0 && step == 7) upperId = pid;
+    }
+    check(lowerId >= 0 && upperId >= 0, "Located both attacking and target counters");
+
+    // 1) Click my counter -> previews capture on step 7.
+    ctrl.selectCounterById(lowerId);
+    check(ctrl.selectedFrom() == 5 && ctrl.previewTo() == 7 && ctrl.previewIsCapture(),
+          "Selecting attacking counter previews capture");
+
+    // 2) Click opponent's counter directly -> MUST confirm the capture and send Upper back to reserve!
+    ctrl.selectCounterById(upperId);
+    check(ctrl.upperReserve() == 7, "Clicking opponent counter confirmed capture and returned it to reserve");
+    check(ctrl.phase() == static_cast<int>(ur::Phase::AwaitingRoll), "Turn advanced after capture");
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -134,6 +200,7 @@ int main(int argc, char *argv[])
 
     test_dice_simulation_all_16_patterns();
     test_controller_skip_and_save_resume();
+    test_capture_clicking_opponent_counter();
 
     if (failures > 0) {
         std::cerr << failures << " controller test(s) failed\n";

@@ -127,7 +127,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: 14
-            spacing: 12
+            spacing: 8
 
             Text {
                 text: qsTr("Table & Surroundings")
@@ -200,6 +200,30 @@ Item {
                             selected: hudRoot.match.diceCameraMode === index
                             onClicked: hudRoot.match.diceCameraMode = index
                         }
+                    }
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: 5
+                Text {
+                    width: 65
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Music")
+                    color: "#dfd1bc"
+                    font.pixelSize: 12
+                }
+                Repeater {
+                    model: [qsTr("Off"), qsTr("Soft"), qsTr("Full")]
+                    delegate: HudChip {
+                        required property string modelData
+                        required property int index
+                        readonly property real gain: [0, 0.45, 0.85][index]
+                        width: (parent.width - 80) / 3
+                        label: modelData
+                        selected: Math.abs(hudRoot.match.musicVolume - gain) < 0.01
+                        onClicked: hudRoot.match.musicVolume = gain
                     }
                 }
             }

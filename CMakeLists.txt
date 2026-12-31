@@ -20,6 +20,11 @@ target_link_libraries(ur_ai PUBLIC ur_core)
 target_compile_features(ur_ai PUBLIC cxx_std_20)
 
 if(BUILD_TESTING)
+    add_executable(score_test tests/score_test.cpp src/audio/score.cpp)
+    target_include_directories(score_test PRIVATE src/audio)
+    target_link_libraries(score_test PRIVATE ur_core)
+    add_test(NAME score COMMAND score_test)
+
     add_executable(board_test tests/board_test.cpp)
     target_link_libraries(board_test PRIVATE ur_core)
     add_test(NAME board COMMAND board_test)
@@ -40,6 +45,10 @@ endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Quick3D Multimedia)
 qt_standard_project_setup(REQUIRES 6.8)
 qt_add_executable(royal-game-of-ur WIN32 src/main.cpp)
+set(music_dir "${CMAKE_CURRENT_SOURCE_DIR}/assets/music")
+set(music_files courtyard.wav opening.wav crossing.wav homeward.wav victory.wav cast.wav)
+list(TRANSFORM music_files PREPEND "${music_dir}/")
+qt_add_resources(royal-game-of-ur music PREFIX "/music" BASE "${music_dir}" FILES ${music_files})
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/BoardScene.qml PROPERTIES QT_RESOURCE_ALIAS BoardScene.qml)
 set_source_files_properties(qml/MesopotamiaBackdrop.qml PROPERTIES QT_RESOURCE_ALIAS MesopotamiaBackdrop.qml)
@@ -53,6 +62,7 @@ qt_add_qml_module(royal-game-of-ur
     SOURCES
         src/geometry.cpp
         src/geometry.h
+        src/audio/score.cpp
         src/audio/sound_engine.cpp
         src/audio/sound_engine.h
         src/presentation/dice_physics.cpp
@@ -89,6 +99,7 @@ set(texture_files
     assets/textures/Backdrop_river_terrace.jpg
     assets/textures/Backdrop_dusk.jpg
     assets/textures/Backdrop_lamplit.jpg
+    assets/textures/ContactShadow.png
     assets/textures/Darkstone_normal.png
     assets/textures/Darkstone_roughness.png
     assets/textures/DieGlow.png
@@ -116,6 +127,7 @@ target_link_libraries(royal-game-of-ur PRIVATE ur_core ur_ai Qt6::Quick Qt6::Qui
 if(BUILD_TESTING)
     add_executable(controller_test
         tests/controller_test.cpp
+        src/audio/score.cpp
         src/audio/sound_engine.cpp
         src/presentation/dice_physics.cpp
         src/presentation/match_controller.cpp
@@ -123,6 +135,7 @@ if(BUILD_TESTING)
     target_include_directories(controller_test PRIVATE src/audio src/presentation)
     target_link_libraries(controller_test PRIVATE ur_core ur_ai Qt6::Gui Qt6::Qml Qt6::Multimedia)
     add_test(NAME controller COMMAND controller_test)
+    set_tests_properties(controller PROPERTIES ENVIRONMENT "UR_NO_AUDIO=1")
 endif()
 
 install(TARGETS royal-game-of-ur RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -3,9 +3,12 @@
 #include <QAudioDevice>
 #include <QAudioFormat>
 #include <QMediaDevices>
+#include <QFile>
+#include <QtEndian>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace ur::audio {
 
@@ -19,6 +22,34 @@ inline float next_noise(std::uint32_t &state) noexcept
     state ^= state >> 17;
     state ^= state << 5;
     return static_cast<float>(static_cast<std::int32_t>(state)) * (1.0f / 2147483648.0f);
+}
+
+// Canonical PCM16 WAVs produced by the music tool, embedded by CMake.
+std::optional<Score::Bank> loadScore()
+{
+    Score::Bank bank;
+    constexpr std::array names{"courtyard", "opening", "crossing", "homeward", "victory", "cast"};
+    static_assert(names.size() == static_cast<int>(Cue::Count));
+    for (size_t i = 0; i < names.size(); ++i) {
+        QFile file(QStringLiteral(":/music/%1.wav").arg(names[i]));
+        if (!file.open(QIODevice::ReadOnly))
+            return std::nullopt;
+        const QByteArray data = file.readAll();
+        const auto *p = data.constData();
+        if (data.size() <= 44 || !data.startsWith("RIFF") || data.mid(8, 8) != "WAVEfmt "
+            || qFromLittleEndian<quint16>(p + 20) != 1 || qFromLittleEndian<quint16>(p + 22) != 2
+            || qFromLittleEndian<quint32>(p + 24) != Score::rate || qFromLittleEndian<quint16>(p + 34) != 16
+            || data.mid(36, 4) != "data" || qFromLittleEndian<quint32>(p + 40) != data.size() - 44
+            || (data.size() - 44) % 4 != 0)
+            return std::nullopt;
+        const auto frames = (data.size() - 44) / 4;
+        if ((i < static_cast<int>(Cue::Victory) && frames != Score::loopFrames(static_cast<Cue>(i)))
+            || (i == static_cast<int>(Cue::Victory) && frames < 2 * Score::beat))
+            return std::nullopt;
+        bank[i].resize(frames * 2);
+        qFromLittleEndian<qint16>(p + 44, frames * 2, bank[i].data());
+    }
+    return bank;
 }
 
 } // namespace
@@ -42,6 +73,8 @@ SoundEngine::SoundEngine(QObject *parent)
     : QObject(parent)
     , m_rng(std::random_device{}())
 {
+    if (qEnvironmentVariableIsSet("UR_NO_AUDIO"))
+        return;
     const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
     if (dev.isNull())
         return;
@@ -52,6 +85,10 @@ SoundEngine::SoundEngine(QObject *parent)
     fmt.setSampleFormat(QAudioFormat::Int16);
     if (!dev.isFormatSupported(fmt))
         return;
+
+    static_assert(kSampleRate == Score::rate);
+    if (auto bank = loadScore())
+        m_score = std::make_unique<Score>(std::move(*bank));
 
     m_device = std::make_unique<SynthDevice>(this);
     m_sink = std::make_unique<QAudioSink>(dev, fmt, this);
@@ -69,6 +106,21 @@ SoundEngine::~SoundEngine()
 void SoundEngine::setEffectsVolume(float volume)
 {
     m_volume.store(std::clamp(volume, 0.0f, 1.0f));
+}
+
+void SoundEngine::setCue(Cue cue)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_score)
+        m_score->request(cue);
+}
+
+void SoundEngine::setMusicVolume(float volume)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_musicVolume = std::clamp(volume, 0.f, 1.f);
+    if (m_score)
+        m_score->setVolume(m_musicVolume);
 }
 
 void SoundEngine::setMuted(bool muted)
@@ -120,6 +172,10 @@ void SoundEngine::spawnVoice(const ModalVoice &voice)
 
 void SoundEngine::playDiceToss(float worldX)
 {
+    if (m_score) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_score->cast();
+    }
     // Organic sound of four carved stone tetrahedra clicking in a cupped hand as they release.
     std::uniform_real_distribution<float> uDelay(0.0f, 0.022f);
     std::uniform_real_distribution<float> uPitch(0.90f, 1.12f);
@@ -387,8 +443,9 @@ void SoundEngine::renderStereoInt16(std::int16_t *out, int frames)
                 v.active = false;
         }
 
-        const float outL = std::tanh(sumL * master * 1.25f);
-        const float outR = std::tanh(sumR * master * 1.25f);
+        const Stereo music = m_score ? m_score->nextFrame() : Stereo{};
+        const float outL = std::tanh(sumL * master * 1.25f + music.left);
+        const float outR = std::tanh(sumR * master * 1.25f + music.right);
         out[2 * f] = static_cast<std::int16_t>(outL * 32000.0f);
         out[2 * f + 1] = static_cast<std::int16_t>(outR * 32000.0f);
     }

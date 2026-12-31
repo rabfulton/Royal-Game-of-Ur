@@ -348,6 +348,12 @@ void MatchController::setSoundMuted(bool muted)
     emit settingsChanged();
 }
 
+void MatchController::setMusicVolume(float volume)
+{
+    m_sound.setMusicVolume(volume);
+    emit settingsChanged();
+}
+
 void MatchController::setEffectsVolume(float vol)
 {
     const float clamped = std::clamp(vol, 0.0f, 1.0f);
@@ -403,6 +409,7 @@ void MatchController::startVsComputer(int difficultyIndex)
     m_record.first_roller = ur::Side::lower;
 
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
+    m_sound.setCue(ur::audio::Cue::Opening);
     m_lastRoll.reset();
     clearSelection();
     m_hintMessage.clear();
@@ -435,6 +442,7 @@ void MatchController::startTwoPlayers()
     m_record.first_roller = ur::Side::lower;
 
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
+    m_sound.setCue(ur::audio::Cue::Opening);
     m_lastRoll.reset();
     clearSelection();
     m_hintMessage.clear();
@@ -481,6 +489,7 @@ void MatchController::resumeSavedMatch()
 
     m_record = *parsed;
     m_pos = replayed.final_position;
+    m_sound.setCue(ur::audio::matchCue(m_pos));
     m_vsComputer = (m_record.mode == "vs_computer");
     m_humanSide = m_record.human_side;
     if (auto diff = ur::ai::difficulty_from_string(m_record.ai_difficulty))
@@ -524,6 +533,7 @@ void MatchController::returnToTitle()
     if (m_isRolling)
         skipDiceAnimation();
     m_inTitleScreen = true;
+    m_sound.setCue(ur::audio::Cue::Courtyard);
     clearSelection();
     checkSavedMatchExists();
     refreshCounterSelectability();
@@ -646,6 +656,7 @@ void MatchController::finishRollAnimation()
     const ur::StepResult res = m_pendingRollResult;
     m_hasPendingRoll = false;
     m_pos = res.next;
+    m_sound.setCue(ur::audio::matchCue(m_pos));
 
     // Interpret turn events into clear player-facing feedback.
     QString msg;
@@ -706,10 +717,33 @@ void MatchController::selectCounterById(int pieceId)
             setFeedback(QStringLiteral("Roll the dice first before choosing a counter."));
         return;
     }
+
+    // Clicking an opponent's counter on the board:
+    // 1) If it sits on our currently previewed capture destination, confirm the capture immediately!
+    // 2) If it can be legally captured by one of our counters, select & preview that capture!
+    // 3) If it sits on the protected central rosette, explain why it cannot be captured.
     if (item.side != m_pos.active_side) {
+        if (item.step >= 1 && item.step <= m_rules.route_length && m_rules.is_shared(item.step)) {
+            if (m_selectedFrom >= 0 && m_previewCapture && m_previewTo == item.step) {
+                confirmSelectedMove();
+                return;
+            }
+            for (const auto &m : ur::legal_moves(m_pos, m_rules)) {
+                if (m.captures && m.to == item.step) {
+                    selectOrigin(m.from);
+                    return;
+                }
+            }
+            if (m_rules.is_safe_rosette(item.step)) {
+                m_sound.playBlocked(item.x);
+                setFeedback(QStringLiteral("The central flower protects that counter from capture."));
+                return;
+            }
+        }
         setFeedback(QStringLiteral("It is %1's turn to move.").arg(sideName(m_pos.active_side)));
         return;
     }
+
     if (item.step >= m_rules.exit_step()) {
         setFeedback(QStringLiteral("This counter has already left the board."));
         return;
@@ -977,6 +1011,7 @@ void MatchController::commitMove(const ur::Move &move)
     }
 
     m_pos = res.next;
+    m_sound.setCue(ur::audio::matchCue(m_pos));
     m_hintedFrom = -1;
     m_hintMessage.clear();
     m_selectedFrom = -1;

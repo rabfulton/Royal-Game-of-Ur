@@ -48,20 +48,86 @@ Item {
                                            && match.flipBoardTwoPlayer && match.activeSide === 0)
                                           ? 180.0 : 0.0
 
+    // =========================================================================
+    // TITLE-SCREEN CINEMATIC SHOWCASE REEL
+    // Five curated slow-gliding shots of the board, inlays, dice, and courtyard,
+    // framed to the right of the title menu card with soft documentary fades.
+    // =========================================================================
+    readonly property bool titleReelActive: match.inTitleScreen && !match.reducedMotion
+    property real titleReelTime: 0.0
+    readonly property real titleShotDuration: 7.5
+    readonly property int titleShotCount: 5
+
+    // Smoothly evaluate the current curated showcase shot (position, target, fov, fade).
+    readonly property var titleShotState: {
+        const total = titleShotDuration * titleShotCount
+        const wrapped = ((titleReelTime % total) + total) % total
+        const idx = Math.floor(wrapped / titleShotDuration)
+        const u = (wrapped - idx * titleShotDuration) / titleShotDuration
+        // Subtle ease-in/out velocity curve so each glide breathes gently.
+        const s = 0.12 * u + 0.88 * (u * u * (3.0 - 2.0 * u))
+
+        // Gentle 0.55s dark cinema dip at shot boundaries (0 = clear, 0.72 = dip).
+        const fadeEdge = 0.08
+        let dip = 0.0
+        if (u < fadeEdge)
+            dip = (1.0 - u / fadeEdge) * 0.78
+        else if (u > 1.0 - fadeEdge)
+            dip = ((u - (1.0 - fadeEdge)) / fadeEdge) * 0.78
+
+        // Five distinct museum-documentary camera moves (framed right of the left menu card!):
+        let p0, p1, t0, t1, fov
+        if (idx === 0) {
+            // 1. Courtyard Hero Sweep: board & counters gleaming with Ziggurat & palms behind!
+            p0 = Qt.vector3d(125, 118, 330); p1 = Qt.vector3d(18, 150, 315)
+            t0 = Qt.vector3d(-38, 18, 6);    t1 = Qt.vector3d(-44, 14, 4)
+            fov = 36.0
+        } else if (idx === 1) {
+            // 2. Macro Shell & Lapis Inlay Flyover: raking light across the carved rosettes & eyes!
+            p0 = Qt.vector3d(-155, 86, 128); p1 = Qt.vector3d(42, 76, 112)
+            t0 = Qt.vector3d(-115, 22, -6);  t1 = Qt.vector3d(28, 22, -2)
+            fov = 29.0
+        } else if (idx === 2) {
+            // 3. Chevron Frieze & Tetrahedral Dice Low Dolly: table-height past the side mosaic!
+            p0 = Qt.vector3d(-112, 34, 178); p1 = Qt.vector3d(68, 42, 172)
+            t0 = Qt.vector3d(-42, 12, 48);   t1 = Qt.vector3d(16, 14, 44)
+            fov = 28.0
+        } else if (idx === 3) {
+            // 4. Bridge & Central Rosette Orbit: gliding around the narrow waist & five-dot counters!
+            const ang = (-28 + 56 * s) * Math.PI / 180.0
+            const rad = 210.0
+            p0 = Qt.vector3d(-12 + rad * Math.sin(ang), 108 - 18 * s, 4 + rad * Math.cos(ang))
+            p1 = p0
+            t0 = Qt.vector3d(-24, 18, 2);    t1 = t0
+            fov = 32.0
+        } else {
+            // 5. Grand Elevated Crane: sweeping over the entire 30.1 cm set & weathered cedar table!
+            p0 = Qt.vector3d(-130, 215, 265); p1 = Qt.vector3d(95, 245, 250)
+            t0 = Qt.vector3d(-36, 12, 8);     t1 = Qt.vector3d(-42, 10, 6)
+            fov = 36.0
+        }
+
+        const pos = Qt.vector3d(
+            p0.x + (p1.x - p0.x) * s,
+            p0.y + (p1.y - p0.y) * s,
+            p0.z + (p1.z - p0.z) * s)
+        const tgt = Qt.vector3d(
+            t0.x + (t1.x - t0.x) * s,
+            t0.y + (t1.y - t0.y) * s,
+            t0.z + (t1.z - t0.z) * s)
+        return { pos: pos, tgt: tgt, fov: fov, dip: dip }
+    }
+
     // Compute desired user camera position and look-at target.
     // Pitching below 5.5 deg keeps the camera comfortably above the wood while tilting the view UP
     // so you can freely gaze across the courtyard, palms, Great Ziggurat, and Mesopotamian sky!
     readonly property vector3d userCameraTarget: {
-        if (openingIntroActive && match.inTitleScreen)
-            return Qt.vector3d(-8, 18, 6)
         const lookUpDeg = Math.max(0.0, 5.5 - orbitPitch)
         const lookUpOffset = orbitDistance * Math.tan(lookUpDeg * Math.PI / 180.0)
         return Qt.vector3d(orbitFocus.x, orbitFocus.y + lookUpOffset, orbitFocus.z)
     }
 
     readonly property vector3d userCameraPos: {
-        if (openingIntroActive && match.inTitleScreen)
-            return Qt.vector3d(openingCamX, openingCamY, openingCamZ)
         const yawRad = (orbitYaw + flipYawOffset) * Math.PI / 180.0
         const camElevDeg = Math.max(5.5, Math.min(86.0, orbitPitch))
         const pitchRad = camElevDeg * Math.PI / 180.0
@@ -72,45 +138,30 @@ Item {
         return Qt.vector3d(x, y, z)
     }
 
-    // VSync-locked frame driver for buttery-smooth 60/120/144 Hz dice physics & golf-broadcast camera!
+    // VSync-locked frame driver for buttery-smooth 60/120/144 Hz dice physics, golf-broadcast camera,
+    // AND the slow-gliding title screen showcase reel!
     FrameAnimation {
-        running: sceneRoot.match.isRolling
-        onTriggered: sceneRoot.match.stepDiceFrame(frameTime)
+        running: sceneRoot.match.isRolling || sceneRoot.titleReelActive
+        onTriggered: {
+            if (sceneRoot.match.isRolling)
+                sceneRoot.match.stepDiceFrame(frameTime)
+            if (sceneRoot.titleReelActive)
+                sceneRoot.titleReelTime += Math.min(frameTime, 0.05)
+        }
     }
 
-    // Opening courtyard glide approaching the weathered table from the sunlit terrace.
-    property real openingCamX: 175.0
-    property real openingCamY: 112.0
-    property real openingCamZ: 365.0
-
-    ParallelAnimation {
-        id: openingGlide
-        running: sceneRoot.openingIntroActive && !sceneRoot.match.reducedMotion
-        NumberAnimation {
-            target: sceneRoot; property: "openingCamX"
-            from: 175.0; to: 52.0; duration: 4800; easing.type: Easing.InOutCubic
-        }
-        NumberAnimation {
-            target: sceneRoot; property: "openingCamY"
-            from: 112.0; to: 230.0; duration: 4800; easing.type: Easing.InOutCubic
-        }
-        NumberAnimation {
-            target: sceneRoot; property: "openingCamZ"
-            from: 365.0; to: 272.0; duration: 4800; easing.type: Easing.InOutCubic
-        }
-        onFinished: sceneRoot.openingIntroActive = false
-    }
-
-    // Smoothly interpolated user camera (only active when NOT in the C++ motion-control dice shot).
+    // Smoothly interpolated user camera (only active during table/overhead/inspect play).
     property vector3d smoothedUserPos: userCameraPos
     property vector3d smoothedUserTarget: userCameraTarget
 
     Behavior on smoothedUserPos {
-        enabled: !sceneRoot.match.reducedMotion && !dragHandler.dragging && !sceneRoot.match.cinematicCameraActive
+        enabled: !sceneRoot.match.reducedMotion && !dragHandler.dragging
+                 && !sceneRoot.match.cinematicCameraActive && !sceneRoot.titleReelActive
         Vector3dAnimation { duration: 540; easing.type: Easing.OutCubic }
     }
     Behavior on smoothedUserTarget {
-        enabled: !sceneRoot.match.reducedMotion && !dragHandler.dragging && !sceneRoot.match.cinematicCameraActive
+        enabled: !sceneRoot.match.reducedMotion && !dragHandler.dragging
+                 && !sceneRoot.match.cinematicCameraActive && !sceneRoot.titleReelActive
         Vector3dAnimation { duration: 500; easing.type: Easing.OutCubic }
     }
 
@@ -124,13 +175,16 @@ Item {
     onSmoothedUserTargetChanged: syncUserAnchor()
     Component.onCompleted: syncUserAnchor()
 
-    // Live camera outputs: zero competing QML Behavior during cinematic shots!
+    // Live camera outputs: zero competing QML Behavior during cinematic or title showcase shots!
     readonly property vector3d finalCamPos: match.cinematicCameraActive
-                                            ? match.cinematicCamPos : smoothedUserPos
+                                            ? match.cinematicCamPos
+                                            : (titleReelActive ? titleShotState.pos : smoothedUserPos)
     readonly property vector3d finalCamTarget: match.cinematicCameraActive
-                                               ? match.cinematicCamTarget : smoothedUserTarget
+                                               ? match.cinematicCamTarget
+                                               : (titleReelActive ? titleShotState.tgt : smoothedUserTarget)
     readonly property real finalCamFov: match.cinematicCameraActive
-                                        ? match.cinematicCamFov : 38.0
+                                        ? match.cinematicCamFov
+                                        : (titleReelActive ? titleShotState.fov : 38.0)
 
     // Material helper with bump/normal relief, roughness map, and selectable Well-Played patina.
     component Inlay: PrincipledMaterial {
@@ -159,7 +213,7 @@ Item {
             mipFilter: Texture.Linear
         }
         roughness: inlay.baseRoughness
-        specularAmount: sceneRoot.match.weatheredBoard ? 0.34 : 0.42
+        specularAmount: sceneRoot.match.weatheredBoard ? 0.50 : 0.62
     }
 
     Texture {
@@ -243,68 +297,71 @@ Item {
             }
         }
 
-        // Primary key light — matched to each Nano Banana backdrop's sun/lamp angle & warmth.
-        // Tight shadowMapFar (720) + shadowBias (12) + shadowFilter (8) eliminates diagonal acne & dice shimmer!
+        // Primary key light — raking 3/4 back-side golden sunlight shines ACROSS the board toward
+        // the camera so the shell, lapis, limestone, and cedar normal maps catch specular relief
+        // immediately from the default Table View (and matches the sun position in the panoramas!).
         DirectionalLight {
             eulerRotation: {
                 switch (sceneRoot.match.environmentSetting) {
-                case 1: return Qt.vector3d(-38, 28, 0)   // River Terrace late-morning sun from right-front
-                case 2: return Qt.vector3d(-19, -40, 0)  // Dusk low raking sunset light
-                case 3: return Qt.vector3d(-36, -52, 0)  // Lamplit warm directional accent from lamp side
-                case 4: return Qt.vector3d(-50, -24, 0)  // Museum even overhead study light
-                default: return Qt.vector3d(-34, -36, 0) // Courtyard afternoon sun from left
+                case 1: return Qt.vector3d(-25, 140, 0)   // River Terrace sun raking from back-right
+                case 2: return Qt.vector3d(-17, -148, 0)  // Dusk low dramatic raking sunset from back-left
+                case 3: return Qt.vector3d(-28, -135, 0)  // Lamplit warm directional glow from lamp corner
+                case 4: return Qt.vector3d(-44, -140, 0)  // Museum studio key light showing plaque relief
+                default: return Qt.vector3d(-23, -142, 0) // Courtyard golden afternoon sun from back-left
                 }
             }
             brightness: {
                 switch (sceneRoot.match.environmentSetting) {
-                case 0: return 1.25
-                case 1: return 1.32
-                case 2: return 1.38
-                case 3: return 0.65
-                default: return 1.15
+                case 0: return 1.58
+                case 1: return 1.62
+                case 2: return 1.72
+                case 3: return 0.78
+                default: return 1.32
                 }
             }
             color: {
                 switch (sceneRoot.match.environmentSetting) {
-                case 1: return "#fff0d6"
-                case 2: return "#ffb169"
-                case 3: return "#ffaa52"
-                case 4: return "#f7f3eb"
-                default: return "#ffe8c6"
+                case 1: return "#ffe0aa"
+                case 2: return "#ff9b47"
+                case 3: return "#ff9436"
+                case 4: return "#fff1db"
+                default: return "#ffd699"
                 }
             }
             ambientColor: {
                 switch (sceneRoot.match.environmentSetting) {
-                case 2: return "#3a2e34"
-                case 3: return "#1f1712"
-                case 4: return "#5b5855"
-                default: return "#524a42"
+                case 1: return "#6e5940"
+                case 2: return "#4a332b"
+                case 3: return "#291b11"
+                case 4: return "#5e574f"
+                default: return "#6b543c"
                 }
             }
             castsShadow: true
             shadowMapQuality: Light.ShadowMapQualityVeryHigh
-            shadowFactor: sceneRoot.match.environmentSetting === 3 ? 72 : 64
-            shadowMapFar: 640
-            shadowBias: 2.8
-            shadowFilter: 5
+            shadowFactor: sceneRoot.match.environmentSetting === 3 ? 78 : 72
+            shadowMapFar: 540
+            shadowBias: 1.0
+            shadowFilter: 6
         }
 
-        // Secondary sky / bounce fill
+        // Warm sandstone courtyard bounce fill (softens shadows without cooling the scene)
         DirectionalLight {
-            eulerRotation: Qt.vector3d(-24, 142, 0)
-            color: sceneRoot.match.environmentSetting === 2 ? "#8b86b8"
-                   : (sceneRoot.match.environmentSetting === 3 ? "#4a5a78" : "#bdd8ff")
-            brightness: sceneRoot.match.environmentSetting === 3 ? 0.16 : 0.34
+            eulerRotation: Qt.vector3d(-28, 38, 0)
+            color: sceneRoot.match.environmentSetting === 2 ? "#c98b6b"
+                   : (sceneRoot.match.environmentSetting === 3 ? "#8c5b38"
+                      : (sceneRoot.match.environmentSetting === 4 ? "#e6dfd5" : "#f2d6b3"))
+            brightness: sceneRoot.match.environmentSetting === 3 ? 0.22 : 0.36
         }
 
-        // Subtle warm grazing rim to catch bevels and carved inlay relief
+        // Low warm grazing accent to pick up the opposite bevels of carved plaques and counters
         DirectionalLight {
-            eulerRotation: Qt.vector3d(-12, 52, 0)
-            color: sceneRoot.match.environmentSetting === 4 ? "#e8e4dc" : "#f5be82"
-            brightness: sceneRoot.match.environmentSetting === 3 ? 0.18 : 0.24
+            eulerRotation: Qt.vector3d(-14, 132, 0)
+            color: sceneRoot.match.environmentSetting === 4 ? "#f5ebd8" : "#ffbe73"
+            brightness: sceneRoot.match.environmentSetting === 3 ? 0.24 : 0.34
         }
 
-        // Shared geometries and PBR inlay materials (moderated bumpDepth on small dice prevents shimmer!).
+        // Shared geometries and PBR inlay materials (crisp relief on board inlays, steady low shimmer on dice).
         SetGeometry { id: boardGeo; asset: "Board" }
         SetGeometry { id: dieGeo; asset: "Die" }
         SetGeometry { id: counterGeo; asset: "Counter" }
@@ -332,12 +389,12 @@ Item {
             }
         }
 
-        Inlay { id: matTimber; stone: "Oiledtimber"; hasWornVariant: true; bumpDepth: 0.90 }
-        Inlay { id: matShell; stone: "Rivershell"; hasWornVariant: true; bumpDepth: 0.72 }
-        Inlay { id: matLapis; stone: "Lapis"; hasWornVariant: true; bumpDepth: 0.85 }
-        Inlay { id: matRed; stone: "Redlimestone"; hasWornVariant: true; bumpDepth: 0.90 }
-        Inlay { id: matTip; stone: "Paletips"; hasWornVariant: false; bumpDepth: 0.38 }
-        Inlay { id: matShale; stone: "Darkstone"; hasWornVariant: false; bumpDepth: 0.48 }
+        Inlay { id: matTimber; stone: "Oiledtimber"; hasWornVariant: true; bumpDepth: 1.25 }
+        Inlay { id: matShell; stone: "Rivershell"; hasWornVariant: true; bumpDepth: 1.15 }
+        Inlay { id: matLapis; stone: "Lapis"; hasWornVariant: true; bumpDepth: 1.30 }
+        Inlay { id: matRed; stone: "Redlimestone"; hasWornVariant: true; bumpDepth: 1.30 }
+        Inlay { id: matTip; stone: "Paletips"; hasWornVariant: false; bumpDepth: 0.42 }
+        Inlay { id: matShale; stone: "Darkstone"; hasWornVariant: false; bumpDepth: 0.52 }
 
         PrincipledMaterial { id: matBitumen; baseColor: "#241917"; roughness: 0.68 }
         PrincipledMaterial { id: matInk; baseColor: "#211615"; roughness: 0.70 }
@@ -421,6 +478,19 @@ Item {
             emissiveFactor: Qt.vector3d(2.4, 1.85, 0.92)
             lighting: PrincipledMaterial.NoLighting
             alphaMode: PrincipledMaterial.Blend
+        }
+
+        // Soft ambient-occlusion contact shadow grounding every bevelled counter onto plaque & wood.
+        PrincipledMaterial {
+            id: matContactShadow
+            baseColorMap: Texture {
+                source: "qrc:/textures/ContactShadow.png"
+                generateMipmaps: true
+                mipFilter: Texture.Linear
+            }
+            lighting: PrincipledMaterial.NoLighting
+            alphaMode: PrincipledMaterial.Blend
+            cullMode: PrincipledMaterial.NoCulling
         }
 
         // Weathered ancient cedar table + foreground setting props.
@@ -552,6 +622,21 @@ Item {
                     }
                 }
 
+                // Soft ambient-occlusion contact shadow right beneath the bevelled counter rim
+                // (stays grounded on the board/table and softly diffuses when the counter hops!).
+                Model {
+                    source: "#Rectangle"
+                    position: Qt.vector3d(2.0, -pieceNode.hopLift - (pieceNode.selected ? 3.0 : 0.0) + 0.22, 2.2)
+                    eulerRotation.x: -90
+                    scale: Qt.vector3d(0.32 + pieceNode.hopLift * 0.006,
+                                       0.32 + pieceNode.hopLift * 0.006,
+                                       1.0)
+                    opacity: Math.max(0.22, 0.92 - pieceNode.hopLift * 0.032)
+                    castsShadows: false
+                    receivesShadows: false
+                    materials: [matContactShadow]
+                }
+
                 Model {
                     visible: pieceNode.selectable || pieceNode.selected || pieceNode.hinted
                     source: "#Cylinder"
@@ -572,7 +657,7 @@ Item {
                     geometry: counterGeo
                     pickable: true
                     castsShadows: true
-                    receivesShadows: true
+                    receivesShadows: false
                     materials: pieceNode.side === 1 ? [matShell, matLapis] : [matShale, matTip]
                 }
             }
@@ -679,6 +764,14 @@ Item {
         }
     }
 
+    // Subtle soft dark-walnut cinema dip between title-screen showcase shots (behind TitleOverlay).
+    Rectangle {
+        anchors.fill: parent
+        color: "#140e0a"
+        visible: sceneRoot.titleReelActive && sceneRoot.titleShotState.dip > 0.005
+        opacity: sceneRoot.titleReelActive ? sceneRoot.titleShotState.dip : 0.0
+    }
+
     // Pointer input: click-to-pick counters/squares/dice, right-drag (or left-drag in Inspect) to orbit, wheel to zoom.
     MouseArea {
         id: dragHandler
@@ -760,8 +853,8 @@ Item {
             if (sceneRoot.match.cinematicCameraActive)
                 return
             sceneRoot.openingIntroActive = false
-            var delta = wheel.angleDelta.y > 0 ? -24.0 : 24.0
-            sceneRoot.orbitDistance = Math.max(95.0, Math.min(560.0, sceneRoot.orbitDistance + delta))
+            const factor = wheel.angleDelta.y > 0 ? 0.88 : 1.14
+            sceneRoot.orbitDistance = Math.max(70.0, Math.min(1450.0, sceneRoot.orbitDistance * factor))
         }
     }
 }

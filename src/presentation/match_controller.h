@@ -84,6 +84,7 @@ class MatchController : public QObject
     Q_PROPERTY(bool weatheredBoard READ weatheredBoard WRITE setWeatheredBoard NOTIFY settingsChanged)
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY settingsChanged)
     Q_PROPERTY(bool soundMuted READ soundMuted WRITE setSoundMuted NOTIFY settingsChanged)
+    Q_PROPERTY(float musicVolume READ musicVolume WRITE setMusicVolume NOTIFY settingsChanged)
     Q_PROPERTY(float effectsVolume READ effectsVolume WRITE setEffectsVolume NOTIFY settingsChanged)
     Q_PROPERTY(bool flipBoardTwoPlayer READ flipBoardTwoPlayer WRITE setFlipBoardTwoPlayer NOTIFY settingsChanged)
     Q_PROPERTY(bool showRouteHints READ showRouteHints WRITE setShowRouteHints NOTIFY settingsChanged)
@@ -159,6 +160,8 @@ public:
     bool weatheredBoard() const { return m_weatheredBoard; }
     bool reducedMotion() const { return m_reducedMotion; }
     bool soundMuted() const { return m_sound.muted(); }
+    float musicVolume() const { return m_sound.musicVolume(); }
+    void setMusicVolume(float volume);
     float effectsVolume() const { return m_sound.effectsVolume(); }
     bool flipBoardTwoPlayer() const { return m_flipBoardTwoPlayer; }
     bool showRouteHints() const { return m_showRouteHints; }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "score.h"
+
 #include <QAudioSink>
 #include <QIODevice>
 #include <QObject>
@@ -29,6 +31,10 @@ public:
 
     float effectsVolume() const noexcept { return m_volume.load(); }
     void setEffectsVolume(float volume);
+
+    void setCue(Cue cue);
+    void setMusicVolume(float volume);
+    float musicVolume() const noexcept { return m_musicVolume.load(); }
 
     bool muted() const noexcept { return m_muted.load(); }
     void setMuted(bool muted);
@@ -98,6 +104,8 @@ private:
     std::atomic<bool> m_muted{false};
     bool m_available{false};
 
+    std::atomic<float> m_musicVolume{0.45f};
+    std::unique_ptr<Score> m_score;
     std::unique_ptr<SynthDevice> m_device;
     std::unique_ptr<QAudioSink> m_sink;
 };

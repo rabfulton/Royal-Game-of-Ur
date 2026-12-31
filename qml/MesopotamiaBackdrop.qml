@@ -33,7 +33,7 @@ Node {
             generateMipmaps: true
             mipFilter: Texture.Linear
         }
-        normalStrength: envRoot.isMuseum ? 0.25 : 0.65
+        normalStrength: envRoot.isMuseum ? 0.30 : 0.88
         roughnessMap: Texture {
             source: "qrc:/textures/Table_roughness.png"
             scaleU: 1.4
@@ -42,7 +42,7 @@ Node {
             mipFilter: Texture.Linear
         }
         roughness: 1.0
-        specularAmount: 0.20
+        specularAmount: 0.28
     }
 
     PrincipledMaterial {

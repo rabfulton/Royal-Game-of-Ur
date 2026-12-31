@@ -25,6 +25,15 @@ Item {
         }
     }
 
+    SmallActionBtn {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 20
+        width: 116
+        label: titleRoot.match.musicVolume > 0 ? qsTr("Music on") : qsTr("Music off")
+        onClicked: titleRoot.match.musicVolume = titleRoot.match.musicVolume > 0 ? 0 : 0.45
+    }
+
     // Centered Mesopotamian walnut & gold menu card on the left-center so the board glows beside it.
     Rectangle {
         id: card
