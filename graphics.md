@@ -6,6 +6,25 @@ A staged plan to improve how the Royal Game of Ur **looks** (light, materials, s
 
 ## 1. Where things stand
 
+### Next priority — two-player dice throws
+
+**Both players still throw on Light Shell’s side.** Dark Shale’s throw reverses horizontal travel, but the dice start, bounce and settle on the same side of the table. The camera now changes seats. The physical throw still needs to follow the roller.
+
+In [dice_physics.cpp](src/presentation/dice_physics.cpp), rotate the entire throw 180° around the board centre for Dark Shale. Keep the dice clear of the board and reserves. Check both seats with camera rotation on and off. Each player should cast from their own edge and see all four dice settle in front of them. Adjust the close-up to follow the new landing area.
+
+One camera issue remains. If the next player rolls during the seat change and immediately skips the throw, the view can briefly return to the middle of the turn.
+
+### Implemented
+
+- Local two-player games rotate the view to the active player by default. The dice close-up keeps that viewing direction. Players can disable rotation, and computer games keep the human viewpoint.
+- Counters follow the board route. Camera presets use a spring-driven orbit. Dice animation advances with rendered frames.
+- Environment presets use HDR lighting, quality-dependent ambient occlusion and scene-wide shadows. Shadow coverage extends to the camera’s far clipping plane. The old counter shadow decals are gone.
+- A modelled plank table, date bowl, cup, mat, workshop tools and other furnishings replace placeholder shapes. See [models and references](docs/models.md).
+
+All six test suites, QML lint and the graphics smoke test passed. The two-player camera was checked at 1920×1080 and 2560×1440, including reduced motion and the fixed-view option.
+
+### Original assessment before implementation
+
 The foundation is good. There is a reconstructed board in a GLB, PBR inlay materials with normal and roughness maps, a worn finish, four 4K panorama backdrops, a keyframed dice tumble with a cinematic camera and synced audio, and a title showcase reel. Most of the remaining gaps are in rendering polish, the environment around the table and how pieces move.
 
 | Area | Current state | Gap |

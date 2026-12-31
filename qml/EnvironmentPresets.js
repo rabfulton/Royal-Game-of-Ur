@@ -5,7 +5,7 @@ const settings = [
     { // Courtyard
         panorama: "courtyard", probeExposure: 0.86,
         keyRotation: Qt.vector3d(-23, -142, 0), keyColor: "#ffdaaa", keyPower: 1.58,
-        shadow: 74,
+        shadow: 88,
         fillColor: "#f2dfc6", fillPower: 0.38, rimColor: "#ffbe73", rimPower: 0.26,
         tableTint: "#c4b8ac", tableRelief: 0.70,
         exposure: 1.04, whitePoint: 1.0, saturation: 0.98

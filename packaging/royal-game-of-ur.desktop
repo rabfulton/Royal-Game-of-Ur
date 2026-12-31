@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=The Royal Game of Ur
+Comment=Race seven counters across a 3D reconstruction of the Royal Game of Ur
+Exec=royal-game-of-ur
+Icon=applications-games
+Categories=Game;BoardGame;
+Terminal=false

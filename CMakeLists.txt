@@ -1,8 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
-project(RoyalGameOfUr VERSION 0.1.0 LANGUAGES CXX)
+set(UR_VERSION "0.1.0" CACHE STRING "Project version (major.minor.patch)")
+project(RoyalGameOfUr VERSION ${UR_VERSION} LANGUAGES CXX)
 
+include(GNUInstallDirs)
 include(CTest)
 option(UR_BUILD_APP "Build the Qt Quick 3D application" ON)
+option(UR_BUILD_PACKAGES "Enable platform release packages with CPack" OFF)
 
 add_library(ur_core STATIC
     src/core/board.cpp
@@ -36,6 +39,11 @@ if(BUILD_TESTING)
     add_executable(ai_test tests/ai_test.cpp)
     target_link_libraries(ai_test PRIVATE ur_ai)
     add_test(NAME ai COMMAND ai_test)
+
+    find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME packaging COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/packaging_test.py")
+    endif()
 endif()
 
 if(NOT UR_BUILD_APP)
@@ -90,14 +98,19 @@ target_include_directories(royal-game-of-ur PRIVATE src src/audio src/presentati
 # Only exported GLBs are needed on the build host. Blender stays on the artist's machine.
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 set(model_dir "${CMAKE_CURRENT_BINARY_DIR}/models")
-set(model_files Board.bin Die.bin Counter.bin SkyDome.bin Oiledtimber.png Rivershell.png Lapis.png
+set(mesh_names Board Die Counter SkyDome Table Plinth Mat Cup DateBowl Jar Cloth
+               Lamp Flame ShellBlanks RawLapis Burin BowDrill)
+list(TRANSFORM mesh_names PREPEND "assets/models/" OUTPUT_VARIABLE mesh_sources)
+list(TRANSFORM mesh_sources APPEND ".glb")
+list(TRANSFORM mesh_names APPEND ".bin" OUTPUT_VARIABLE model_files)
+list(APPEND model_files Oiledtimber.png Rivershell.png Lapis.png
                 Redlimestone.png Paletips.png Darkstone.png)
 list(TRANSFORM model_files PREPEND "${model_dir}/")
 add_custom_command(
     OUTPUT ${model_files}
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_models.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/assets/models" "${model_dir}"
-    DEPENDS tools/pack_models.py assets/models/Board.glb assets/models/Die.glb assets/models/Counter.glb assets/models/SkyDome.glb
+    DEPENDS tools/pack_models.py ${mesh_sources}
     VERBATIM
 )
 qt_add_resources(royal-game-of-ur models PREFIX "/models" BASE "${model_dir}" FILES ${model_files})
@@ -116,7 +129,12 @@ set(texture_files
     assets/textures/Backdrop_river_terrace.jpg
     assets/textures/Backdrop_dusk.jpg
     assets/textures/Backdrop_lamplit.jpg
-    assets/textures/ContactShadow.png
+    assets/textures/Clay.png
+    assets/textures/Clay_normal.png
+    assets/textures/Endgrain.png
+    assets/textures/Flame.png
+    assets/textures/Studio.png
+    assets/textures/Linen.png
     assets/textures/Darkstone_normal.png
     assets/textures/Darkstone_roughness.png
     assets/textures/DieGlow.png
@@ -170,9 +188,32 @@ endif()
 
 install(TARGETS royal-game-of-ur RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(WIN32)
+    install(FILES LICENSE README.md DESTINATION .)
+    set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    include(InstallRequiredSystemLibraries)
     qt_generate_deploy_qml_app_script(
         TARGET royal-game-of-ur
         OUTPUT_SCRIPT deploy_script
+        NO_COMPILER_RUNTIME
     )
     install(SCRIPT ${deploy_script})
+    if(UR_BUILD_PACKAGES)
+        include(cmake/Packaging.cmake)
+    endif()
+    return()
+endif()
+
+install(FILES packaging/royal-game-of-ur.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/royal-game-of-ur)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/royal-game-of-ur RENAME copyright)
+install(FILES README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/royal-game-of-ur)
+
+if(UR_BUILD_PACKAGES)
+    if(NOT CMAKE_INSTALL_PREFIX STREQUAL "/usr")
+        message(FATAL_ERROR "Release packages require -DCMAKE_INSTALL_PREFIX=/usr")
+    endif()
+    # System packages link against system Qt libraries; avoid unnecessary $ORIGIN RPATHs.
+    set_target_properties(royal-game-of-ur PROPERTIES INSTALL_RPATH "")
+    include(cmake/Packaging.cmake)
 endif()

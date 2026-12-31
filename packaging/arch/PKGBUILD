@@ -1,0 +1,32 @@
+# Maintainer: Robert Fulton
+pkgname=royal-game-of-ur
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A 3D reconstruction of the Royal Game of Ur'
+arch=('x86_64')
+url='https://github.com/rabfulton/Royal-Game-of-Ur'
+license=('MIT')
+depends=('glibc' 'libgcc' 'libstdc++' 'qt6-base' 'qt6-declarative' 'qt6-quick3d' 'qt6-multimedia')
+makedepends=('cmake' 'ninja' 'git' 'python')
+optdepends=('qt6-wayland: Wayland platform support')
+_source_ref="tag=v${pkgver}"
+source=("${pkgname}::git+${url}.git#${_source_ref}")
+# VCS sources are selected by tag; release-attached recipes pin the exact commit.
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "${srcdir}/${pkgname}" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DUR_VERSION="${pkgver%%pre.*}" \
+    -DUR_BUILD_PACKAGES=ON
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure --no-tests=error
+}
+
+package() {
+  DESTDIR="${pkgdir}" cmake --install build
+}

@@ -1,5 +1,6 @@
 # Build and staging directories
 /build*/
+/dist/
 /stage/
 /out/
 /cmake-build-*/

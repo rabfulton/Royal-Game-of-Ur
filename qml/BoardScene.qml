@@ -52,13 +52,15 @@ Item {
     }
 
     // Rotate the focus with the camera so the near reserve keeps its clearance on both sides.
-    property real flipYawOffset: !match.inTitleScreen && !match.vsComputer
-                                 && match.flipBoardTwoPlayer && match.activeSide === 0 ? 180 : 0
-    readonly property vector3d viewFocus: {
-        const angle = flipYawOffset * Math.PI / 180
-        return Qt.vector3d(orbitFocus.x * Math.cos(angle) + orbitFocus.z * Math.sin(angle),
-                           orbitFocus.y, orbitFocus.z * Math.cos(angle) - orbitFocus.x * Math.sin(angle))
+    readonly property real seatYaw: !match.inTitleScreen && !match.vsComputer
+                                    && match.flipBoardTwoPlayer && match.activeSide === 0 ? 180 : 0
+    property real flipYawOffset: seatYaw
+    function rotateAroundBoard(point: vector3d, degrees: real): vector3d {
+        const angle = degrees * Math.PI / 180
+        return Qt.vector3d(point.x * Math.cos(angle) + point.z * Math.sin(angle),
+                           point.y, point.z * Math.cos(angle) - point.x * Math.sin(angle))
     }
+    readonly property vector3d viewFocus: rotateAroundBoard(orbitFocus, flipYawOffset)
 
     // Interpolate the orbit parameters to keep the camera clear of the board during a half-turn.
     readonly property bool animateCamera: !match.reducedMotion && !dragHandler.dragging
@@ -194,11 +196,15 @@ Item {
         }
     }
 
-    // Start each throw at the current orbit position, including after a skipped transition.
+    // A quick roll during a handoff should start and end at the incoming seat.
     function syncUserAnchor() {
-        if (!match.cinematicCameraActive)
-            match.updateUserCameraAnchor(userCameraPos, userCameraTarget, 38.0)
+        if (match.cinematicCameraActive)
+            return
+        const remaining = seatYaw - flipYawOffset
+        match.updateUserCameraAnchor(rotateAroundBoard(userCameraPos, remaining),
+                                     rotateAroundBoard(userCameraTarget, remaining), 38.0)
     }
+    onSeatYawChanged: syncUserAnchor()
     onUserCameraPosChanged: syncUserAnchor()
     onUserCameraTargetChanged: syncUserAnchor()
     Connections {
@@ -277,7 +283,9 @@ Item {
 
     Texture {
         id: panorama
-        source: sceneRoot.environmentPreset.panorama ? "qrc:/textures/Backdrop_" + sceneRoot.environmentPreset.panorama + ".jpg" : ""
+        source: sceneRoot.environmentPreset.panorama
+                ? "qrc:/textures/Backdrop_" + sceneRoot.environmentPreset.panorama + ".jpg"
+                : "qrc:/textures/Studio.png"
         mipFilter: Texture.None
         magFilter: Texture.Linear
         minFilter: Texture.Linear
@@ -353,13 +361,15 @@ Item {
             brightness: sceneRoot.environmentPreset.keyPower
             color: sceneRoot.environmentPreset.keyColor
             castsShadow: true
-            shadowMapQuality: sceneRoot.lowQuality ? Light.ShadowMapQualityMedium
-                              : (sceneRoot.highQuality ? Light.ShadowMapQualityVeryHigh : Light.ShadowMapQualityHigh)
+            shadowMapQuality: sceneRoot.lowQuality ? Light.ShadowMapQualityHigh : Light.ShadowMapQualityVeryHigh
             softShadowQuality: sceneRoot.lowQuality ? Light.PCF4 : (sceneRoot.highQuality ? Light.PCF16 : Light.PCF8)
-            pcfFactor: 0.65
+            pcfFactor: 0.57
             shadowFactor: sceneRoot.environmentPreset.shadow
-            shadowMapFar: 540
-            shadowBias: 0.3
+            // Cover the same depth as the camera, including the far side of the
+            // table when orbiting at maximum zoom-out.
+            shadowMapFar: mainCamera.clipFar
+            // Grazing light needs more depth offset across the filter footprint.
+            shadowBias: 0.84 / Math.max(0.2, Math.sin(-eulerRotation.x * Math.PI / 180))
         }
 
         // Diffuse bounce and grazing light on the inlay bevels.
@@ -383,7 +393,6 @@ Item {
 
         // Crisp full-resolution 360-degree panorama dome centered on the camera (no cubemap blockiness!).
         Model {
-            visible: !!sceneRoot.environmentPreset.panorama
             geometry: skyDomeGeo
             position: mainCamera.position
             castsShadows: false
@@ -438,19 +447,6 @@ Item {
             alphaMode: PrincipledMaterial.Blend
         }
 
-        // Soft ambient-occlusion contact shadow grounding every bevelled counter onto plaque & wood.
-        PrincipledMaterial {
-            id: matContactShadow
-            baseColorMap: Texture {
-                source: "qrc:/textures/ContactShadow.png"
-                generateMipmaps: true
-                mipFilter: Texture.Linear
-            }
-            lighting: PrincipledMaterial.NoLighting
-            alphaMode: PrincipledMaterial.Blend
-            cullMode: PrincipledMaterial.NoCulling
-        }
-
         // Weathered ancient cedar table + foreground setting props.
         MesopotamiaBackdrop {
             preset: sceneRoot.environmentPreset
@@ -460,8 +456,6 @@ Item {
         // The reconstructed British Museum Ur board (1928,1009.378) with bump-mapped inlays.
         Model {
             geometry: boardGeo
-            castsShadows: true
-            receivesShadows: true
             materials: [matTimber, matBitumen, matShell, matLapis, matRed, matInk]
         }
 
@@ -583,20 +577,6 @@ Item {
 
                 position: Qt.vector3d(posX, posY, posZ)
 
-                // Keep the shadow flat and on the supporting surface as the disc tilts.
-                Model {
-                    source: "#Rectangle"
-                    position: Qt.vector3d(2.0, -pieceNode.hopLift + 0.22, 2.2)
-                    eulerRotation.x: -90
-                    scale: Qt.vector3d(0.32 + pieceNode.hopLift * 0.006,
-                                       0.32 + pieceNode.hopLift * 0.006,
-                                       1.0)
-                    opacity: Math.max(0, 1 - pieceNode.hopLift / 18) * (sceneRoot.lowQuality ? 0.92 : 0.48)
-                    castsShadows: false
-                    receivesShadows: false
-                    materials: [matContactShadow]
-                }
-
                 readonly property bool hovered: dragHandler.playableDisc === disc && !selected
                 property real hoverLift: hovered && !sceneRoot.match.reducedMotion ? 1.5 : 0
                 Behavior on hoverLift {
@@ -624,8 +604,6 @@ Item {
                     eulerRotation: pieceNode.poseRotation
                     scale: Qt.vector3d(1, pieceNode.poseScaleY, 1)
                     pickable: true
-                    castsShadows: true
-                    receivesShadows: false
                     materials: pieceNode.side === 1 ? [matShell, matLapis] : [matShale, matTip]
                 }
             }
@@ -676,18 +654,6 @@ Item {
                     running: dieNode.showScoreEffect && !sceneRoot.match.reducedMotion
                     loops: Animation.Infinite
                     from: 0; to: 360; duration: 16000
-                }
-
-                // A die has a small footprint, especially in the low cinematic camera.
-                Model {
-                    source: "#Rectangle"
-                    y: 0.12 - dieNode.y
-                    eulerRotation.x: -90
-                    scale: Qt.vector3d(0.25, 0.25, 1)
-                    opacity: Math.max(0, 0.9 - dieNode.y * 0.05)
-                    castsShadows: false
-                    receivesShadows: false
-                    materials: [matContactShadow]
                 }
 
                 // Soft feathered 8-lobed golden rosette caustic gliding across the wood grain.
@@ -746,8 +712,6 @@ Item {
                     objectName: "dice"
                     geometry: dieGeo
                     pickable: true
-                    castsShadows: true
-                    receivesShadows: false
                     rotation: dieNode.modelData.rotation
                     materials: [matTip, matShale]
                 }

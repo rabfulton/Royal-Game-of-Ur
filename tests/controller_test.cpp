@@ -68,6 +68,26 @@ void test_dice_simulation_all_16_patterns()
     }
 }
 
+void test_second_player_camera()
+{
+    ur::presentation::DiceThrowSimulation sim;
+    sim.prepare_throw(ur::DiceRoll::from_pattern(5), 1928, ur::Side::upper);
+    const QVector3D target(-2, 10, -33);
+    // Table and overhead views from the second seat, either side of the yaw wrap.
+    for (const QVector3D offset : {QVector3D(-21, 224, -297), QVector3D(1, 480, -50)}) {
+        sim.prepare_camera(target + offset, target, 38.0f);
+        auto prev = sim.sample_camera(0);
+        check((prev.position - target - offset).length() < 0.01f, "Shot starts at second seat");
+        for (int i = 1; i <= 100; ++i) {
+            const auto shot = sim.sample_camera(i / 100.0f);
+            check(shot.position.z() < shot.target.z(), "Close-up stays facing across the board");
+            check((shot.position - prev.position).length() < 42.0f, "Second seat orbit is continuous");
+            prev = shot;
+        }
+        check((prev.position - target - offset).length() < 0.01f, "Shot returns to second seat");
+    }
+}
+
 void test_dice_frame_pacing()
 {
     QTemporaryDir tempDir;
@@ -104,6 +124,7 @@ void test_controller_skip_and_save_resume()
     ctrl.setSaveDirectory(tempDir.path());
     ctrl.startTwoPlayers();
     check(!ctrl.inTitleScreen(), "Left title screen");
+    check(ctrl.flipBoardTwoPlayer(), "Two players view the board from their own seats by default");
     check(ctrl.phase() == static_cast<int>(ur::Phase::OpeningRollOff), "Starts in OpeningRollOff");
     check(ctrl.canRoll(), "Human can roll opening throw");
 
@@ -459,6 +480,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("RoyalGameOfUrTest"));
 
     test_dice_simulation_all_16_patterns();
+    test_second_player_camera();
     test_dice_frame_pacing();
     test_controller_skip_and_save_resume();
     test_counter_motion();

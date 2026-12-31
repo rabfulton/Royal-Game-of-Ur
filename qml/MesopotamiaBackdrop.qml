@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick3D
+import RoyalGameOfUr
 
 // Table and foreground props. BoardScene renders the distant panorama.
 Node {
@@ -9,6 +10,7 @@ Node {
     required property var preset
     required property bool reducedMotion
 
+    readonly property bool isCourtyard: preset.panorama === "courtyard"
     readonly property bool isDusk: preset.panorama === "dusk"
     readonly property bool isLamplit: preset.panorama === "lamplit"
     readonly property bool isMuseum: !preset.panorama
@@ -18,23 +20,17 @@ Node {
         baseColor: envRoot.preset.tableTint
         baseColorMap: Texture {
             source: "qrc:/textures/Table_albedo.png"
-            scaleU: 1.4
-            scaleV: 1.15
             generateMipmaps: true
             mipFilter: Texture.Linear
         }
         normalMap: Texture {
             source: "qrc:/textures/Table_normal.png"
-            scaleU: 1.4
-            scaleV: 1.15
             generateMipmaps: true
             mipFilter: Texture.Linear
         }
         normalStrength: envRoot.preset.tableRelief
         roughnessMap: Texture {
             source: "qrc:/textures/Table_roughness.png"
-            scaleU: 1.4
-            scaleV: 1.15
             generateMipmaps: true
             mipFilter: Texture.Linear
         }
@@ -47,19 +43,37 @@ Node {
         baseColor: "#bfa381"
         baseColorMap: Texture {
             source: "qrc:/textures/Table_albedo.png"
-            scaleU: 2.0
-            scaleV: 2.0
             generateMipmaps: true
             mipFilter: Texture.Linear
         }
         roughness: 0.80
     }
 
-    PrincipledMaterial {
-        id: matTerracotta
-        baseColor: "#a85c3a"
+    component Surface: PrincipledMaterial {
+        id: parentMaterial
+        required property string image
+        baseColorMap: Texture {
+            source: "qrc:/textures/" + parentMaterial.image + ".png"
+            generateMipmaps: true
+            mipFilter: Texture.Linear
+        }
         roughness: 0.78
     }
+
+    Surface {
+        id: matTerracotta
+        image: "Clay"
+        baseColor: "#df9b6e"
+        normalMap: Texture {
+            source: "qrc:/textures/Clay_normal.png"
+            generateMipmaps: true
+            mipFilter: Texture.Linear
+        }
+        normalStrength: 0.58
+    }
+    Surface { id: slip; image: "Clay"; baseColor: "#813f2d" }
+    Surface { id: cord; image: "Clay"; baseColor: "#dfc393" }
+    Surface { id: handle; image: "Table_albedo"; baseColor: "#b67c50"; roughness: 0.54 }
 
     PrincipledMaterial {
         id: matCopper
@@ -68,140 +82,147 @@ Node {
         roughness: 0.36
     }
 
-    // --- Natural Unstained Weathered Cedar Tabletop (castsShadows: false prevents table shadow acne!) ---
+    PrincipledMaterial {
+        id: endGrain
+        baseColor: envRoot.preset.tableTint
+        baseColorMap: Texture {
+            source: "qrc:/textures/Endgrain.png"
+            generateMipmaps: true
+            mipFilter: Texture.Linear
+        }
+        roughness: 0.78
+    }
+
+    Model {
+        visible: !envRoot.isMuseum
+        geometry: SetGeometry { asset: "Table" }
+        materials: [endGrain, matWeatheredTable, matTimberFrame]
+    }
+
+    Model {
+        visible: envRoot.isMuseum
+        geometry: SetGeometry { asset: "Plinth" }
+        materials: [
+            PrincipledMaterial { baseColor: "#625e59"; roughness: 0.86 },
+            PrincipledMaterial { baseColor: "#ad855b"; metalness: 0.7; roughness: 0.44 }
+        ]
+    }
+
+    Surface { id: amber; image: "Clay"; baseColor: "#ae5626"; roughness: 0.39 }
+    Surface { id: dateSkin; image: "Clay"; baseColor: "#732a18"; roughness: 0.33 }
+    PrincipledMaterial { id: oil; baseColor: "#67350f"; roughness: 0.13 }
+    PrincipledMaterial { id: charcoal; baseColor: "#302423" }
+
     Node {
-        id: weatheredTable
-
-        // Main planked slab with top surface flush at Y = 0.0 mm.
+        visible: envRoot.isCourtyard
+        position: Qt.vector3d(219, 0, -186)
+        eulerRotation.y: -6
         Model {
-            source: "#Cube"
-            position: Qt.vector3d(0, -18, 0)
-            scale: envRoot.isMuseum ? Qt.vector3d(14.0, 0.36, 10.0) : Qt.vector3d(8.6, 0.36, 5.6)
-            castsShadows: false
-            receivesShadows: true
-            materials: [matWeatheredTable]
-        }
-
-        // Recessed timber apron beneath the planks.
-        Model {
-            visible: !envRoot.isMuseum
-            source: "#Cube"
-            position: Qt.vector3d(0, -54, 0)
-            scale: Qt.vector3d(7.7, 0.40, 4.7)
-            castsShadows: false
-            receivesShadows: false
-            materials: [matTimberFrame]
-        }
-
-        // Four hand-hewn cedar legs (kept out of shadow casters so the tabletop shadow frustum stays tight).
-        Repeater3D {
-            model: envRoot.isMuseum ? [] : [
-                { x: -345, z: -195 },
-                { x: 345, z: -195 },
-                { x: -345, z: 195 },
-                { x: 345, z: 195 }
+            geometry: SetGeometry { asset: "Mat" }
+            materials: [
+                Surface { image: "Clay"; baseColor: "#bea065" },
+                Surface { image: "Clay"; baseColor: "#d8ba7a" },
+                Surface { image: "Clay"; baseColor: "#795831" }
             ]
-            delegate: Model {
-                required property var modelData
-                source: "#Cube"
-                position: Qt.vector3d(modelData.x, -365, modelData.z)
-                scale: Qt.vector3d(0.56, 6.4, 0.56)
-                castsShadows: false
-                receivesShadows: false
-                materials: [matTimberFrame]
-            }
+        }
+        Model {
+            geometry: SetGeometry { asset: "Cup" }
+            position: Qt.vector3d(30, 4, -11)
+            materials: [matTerracotta, slip]
+        }
+        Model {
+            geometry: SetGeometry { asset: "DateBowl" }
+            position: Qt.vector3d(-44, 4, 14)
+            materials: [matTerracotta, slip, amber, cord, dateSkin]
         }
     }
 
-    // --- Workshop at Dusk: Uncut Shell Blanks, Raw Lapis & Copper Burin on the Table Corner ---
     Node {
         visible: envRoot.isDusk
-        position: Qt.vector3d(-255, 0, -145)
-
+        position: Qt.vector3d(-245, 0, -132)
         Model {
-            source: "#Cube"
-            position: Qt.vector3d(0, 2.2, 0)
-            eulerRotation.y: 18
-            scale: Qt.vector3d(0.38, 0.045, 0.30)
-            castsShadows: true
-            materials: PrincipledMaterial {
-                baseColorMap: Texture { source: "qrc:/textures/Rivershell_worn.png" }
-                normalMap: Texture { source: "qrc:/textures/Rivershell_normal.png" }
-                normalStrength: 0.6
-                roughness: 0.36
-            }
+            geometry: SetGeometry { asset: "BowDrill" }
+            position: Qt.vector3d(8, 0, -59)
+            eulerRotation.y: -7
+            materials: [handle, cord, matCopper]
         }
         Model {
-            source: "#Cube"
-            position: Qt.vector3d(28, 1.8, 18)
-            eulerRotation.y: -26
-            scale: Qt.vector3d(0.24, 0.036, 0.22)
-            castsShadows: true
-            materials: PrincipledMaterial {
-                baseColorMap: Texture { source: "qrc:/textures/Rivershell_worn.png" }
-                roughness: 0.38
-            }
+            geometry: SetGeometry { asset: "ShellBlanks" }
+            materials: Surface { image: "Rivershell_worn"; roughness: 0.38 }
         }
         Model {
-            source: "#Sphere"
-            position: Qt.vector3d(-34, 6.5, 22)
-            scale: Qt.vector3d(0.18, 0.13, 0.15)
-            castsShadows: true
-            materials: PrincipledMaterial {
-                baseColorMap: Texture { source: "qrc:/textures/Lapis_worn.png" }
-                normalMap: Texture { source: "qrc:/textures/Lapis_normal.png" }
-                normalStrength: 0.6
-                roughness: 0.32
-            }
+            geometry: SetGeometry { asset: "RawLapis" }
+            position: Qt.vector3d(-45, 0, 14)
+            materials: Surface { image: "Lapis_worn"; roughness: 0.44 }
         }
         Model {
-            source: "#Cylinder"
-            position: Qt.vector3d(16, 2.4, -26)
-            eulerRotation: Qt.vector3d(0, 32, 90)
-            scale: Qt.vector3d(0.035, 1.05, 0.035)
-            castsShadows: true
-            materials: [matCopper]
+            geometry: SetGeometry { asset: "Burin" }
+            position: Qt.vector3d(-4, 0, 57)
+            eulerRotation.y: -14
+            materials: [handle, matCopper]
         }
     }
 
-    // --- Lamplit Room: Sculpted Terracotta Saucer Oil Lamp & Flickering Warm Pool Light ---
     Node {
         visible: envRoot.isLamplit
-        position: Qt.vector3d(-245, 0, -135)
-
+        position: Qt.vector3d(-231, 0, -116)
         Model {
-            source: "#Cylinder"
-            position: Qt.vector3d(0, 7, 0)
-            scale: Qt.vector3d(0.46, 0.14, 0.40)
-            castsShadows: true
-            materials: [matTerracotta]
+            geometry: SetGeometry { asset: "Cloth" }
+            position: Qt.vector3d(-98, 0, -44)
+            eulerRotation.y: 19
+            materials: [
+                Surface { image: "Linen"; baseColor: "#dcc5a6"; cullMode: PrincipledMaterial.NoCulling },
+                Surface { image: "Linen"; baseColor: "#673c34"; cullMode: PrincipledMaterial.NoCulling }
+            ]
         }
         Model {
-            source: "#Sphere"
-            position: Qt.vector3d(16, 15, 6)
-            scale: Qt.vector3d(0.09, 0.16, 0.09)
+            geometry: SetGeometry { asset: "Jar" }
+            position: Qt.vector3d(-78, 3, -46)
+            materials: [matTerracotta, slip]
+        }
+        Model {
+            geometry: SetGeometry { asset: "Lamp" }
+            materials: [matTerracotta, oil, cord, charcoal]
+        }
+        Model {
+            geometry: SetGeometry { asset: "Flame" }
+            position: Qt.vector3d(34, 24, 0)
+            scale.y: envRoot.reducedMotion ? 1 : lamp.flicker
+            eulerRotation.z: envRoot.reducedMotion ? 0 : Math.sin(lamp.time * 6.3) * 4
+            castsShadows: false
             materials: PrincipledMaterial {
-                baseColor: "#ffcf73"
-                emissiveFactor: Qt.vector3d(3.2, 1.85, 0.55)
                 lighting: PrincipledMaterial.NoLighting
+                baseColorMap: Texture {
+                    id: flameGradient
+                    source: "qrc:/textures/Flame.png"
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+                emissiveMap: flameGradient
+                emissiveFactor: Qt.vector3d(3.4, 2.4, 1.35)
             }
         }
 
         PointLight {
-            position: Qt.vector3d(16, 48, 8)
-            property real flicker: 1.0
+            id: lamp
+            position: Qt.vector3d(34, 40, 0)
+            property real time: 0
+            readonly property real flicker: 1 + 0.047 * Math.sin(time * 9.3)
+                                             + 0.025 * Math.sin(time * 16.7 + 1.2)
+                                             + 0.014 * Math.sin(time * 25.4)
             color: envRoot.preset.lampColor ?? "white"
             brightness: (envRoot.preset.lampPower ?? 0) * (envRoot.reducedMotion ? 1 : flicker)
             quadraticFade: envRoot.preset.lampFalloff ?? 0
-            castsShadow: false
+            castsShadow: true
+            shadowMapFar: 900
+            shadowMapQuality: Light.ShadowMapQualityMedium
+            shadowFactor: 72
+            shadowBias: 0.7
+            softShadowQuality: Light.PCF4
+            pcfFactor: 0.6
 
-            SequentialAnimation on flicker {
+            FrameAnimation {
                 running: envRoot.isLamplit && !envRoot.reducedMotion
-                loops: Animation.Infinite
-                NumberAnimation { from: 0.96; to: 1.08; duration: 420; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 1.08; to: 0.92; duration: 310; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 0.92; to: 1.05; duration: 540; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 1.05; to: 0.96; duration: 380; easing.type: Easing.InOutSine }
+                onTriggered: lamp.time += Math.min(frameTime, 0.08)
             }
         }
     }

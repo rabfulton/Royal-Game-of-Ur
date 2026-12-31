@@ -331,7 +331,7 @@ private:
     int m_environmentSetting{EnvCourtyardUr};
     bool m_weatheredBoard{true};
     bool m_reducedMotion{false};
-    bool m_flipBoardTwoPlayer{false};
+    bool m_flipBoardTwoPlayer{true};
     bool m_showRouteHints{true};
 
     struct PendingMove {

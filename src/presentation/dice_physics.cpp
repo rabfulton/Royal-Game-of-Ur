@@ -227,7 +227,7 @@ CameraShotFrame DiceThrowSimulation::sample_camera(float s) const
     // Zero mid-shot stops, zero piecewise kinks — one fluid sweeping curved orbit.
     const QVector3D userOffset = m_userCamPos - m_userCamTarget;
     const float userDist = std::max(60.0f, userOffset.length());
-    const float userPitch = std::asin(std::clamp(userOffset.y() / userDist, -0.98f, 0.98f))
+    const float userPitch = std::atan2(userOffset.y(), std::hypot(userOffset.x(), userOffset.z()))
         * (180.0f / kPi);
     const float userYaw = std::atan2(userOffset.x(), userOffset.z()) * (180.0f / kPi);
 
@@ -243,17 +243,17 @@ CameraShotFrame DiceThrowSimulation::sample_camera(float s) const
     const float orbitProg = 1.0f - std::pow(1.0f - u, 2.15f);
     const float yawStart = -m_throwDir * 30.0f;
     const float yawEnd = m_throwDir * 22.0f;
-    float heroYaw = lerp_f(yawStart, yawEnd, orbitProg);
+    // Keep the close-up on the viewer's side, including when they orbit manually.
+    // Pick a single heading for the entire arc so it stays continuous across +/-180.
+    const bool acrossBoard = userOffset.z() < 0.0f;
+    const float heading = acrossBoard ? std::copysign(180.0f, userYaw) : 0.0f;
+    const float heroYaw = heading + lerp_f(yawStart, yawEnd, orbitProg);
+    const float yawDeg = lerp_f(userYaw, heroYaw, env);
 
-    // Shortest-angle yaw unwrap relative to userYaw so the camera never spins the long way!
-    float deltaYaw = std::fmod(heroYaw - userYaw + 540.0f, 360.0f) - 180.0f;
-    const float yawDeg = userYaw + deltaYaw * env;
-
-    // Continuous crane elevation: sweeps low at dramatic green-side table height (11 deg,
-    // framing the chevron mosaic & ancient Ziggurat behind the dice!), then cranes smoothly up
-    // to 40 deg as the last tetrahedron settles so all 4 upper tips read unmistakably!
+    // From the opposite seat the camera needs to see over the raised board rim.
     const float craneCurve = smootherstep(0.20f, 0.76f, u);
-    const float heroPitch = lerp_f(11.0f, 40.0f, craneCurve);
+    const float heroPitch = acrossBoard ? lerp_f(50.0f, 57.0f, craneCurve)
+                                       : lerp_f(11.0f, 40.0f, craneCurve);
     const float pitchDeg = lerp_f(userPitch, heroPitch, env);
 
     // Gentle telephoto push-in during the orbit (188 mm -> 146 mm).

@@ -2,7 +2,7 @@
 
 #include <QQuick3DGeometry>
 
-// Only reads the two build-time resources produced by tools/pack_models.py.
+// Reads the static mesh resources produced by tools/pack_models.py.
 class SetGeometry : public QQuick3DGeometry
 {
     Q_OBJECT

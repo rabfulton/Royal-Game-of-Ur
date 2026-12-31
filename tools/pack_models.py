@@ -154,7 +154,7 @@ def pack(path, output, materials):
 
 source, dest = map(Path, sys.argv[1:])
 dest.mkdir(parents=True, exist_ok=True)
-# Subset order corresponds to the material lists in Main.qml.
+# Subset order matches BoardScene.qml and MesopotamiaBackdrop.qml.
 pack(
     source / "Board.glb",
     dest,
@@ -170,3 +170,16 @@ pack(
 pack(source / "Die.glb", dest, ["Pale tips", "Dark stone"])
 pack(source / "Counter.glb", dest, ["Counter body", "Counter inlay"])
 pack(source / "SkyDome.glb", dest, ["Panorama"])
+pack(source / "Table.glb", dest, ["End grain", "Cedar", "Frame"])
+pack(source / "Plinth.glb", dest, ["Slate", "Bronze"])
+pack(source / "Mat.glb", dest, ["Reed", "Straw", "Binding"])
+pack(source / "Cup.glb", dest, ["Clay", "Slip"])
+pack(source / "DateBowl.glb", dest, ["Clay", "Slip", "Amber", "Stalk", "Date"])
+pack(source / "Jar.glb", dest, ["Clay", "Slip"])
+pack(source / "Cloth.glb", dest, ["Linen", "Border"])
+pack(source / "Lamp.glb", dest, ["Clay", "Oil", "Wick", "Charcoal"])
+pack(source / "Flame.glb", dest, ["Flame"])
+pack(source / "ShellBlanks.glb", dest, ["Shell"])
+pack(source / "RawLapis.glb", dest, ["Lapis"])
+pack(source / "Burin.glb", dest, ["Handle", "Copper"])
+pack(source / "BowDrill.glb", dest, ["Handle", "Cord", "Copper"])

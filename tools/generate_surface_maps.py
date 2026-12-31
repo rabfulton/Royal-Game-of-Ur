@@ -134,6 +134,40 @@ def process_inlay_material(name, seed, normal_strength, rough_base, rough_span,
         save_rgb(np.clip(worn * 255.0, 0, 255).astype(np.uint8), f"{name}_worn.png")
 
 
+def generate_furnishing_maps(size=512):
+    rng = np.random.default_rng(2601)
+    y, x = np.mgrid[:size, :size].astype(np.float32) / size
+    grain = fbm(rng, size, (6, 12, 24, 48))
+    radius = np.hypot(x - 0.44, y - 0.93) + 0.009 * grain
+    rings = np.sin(2 * np.pi * (radius * 41 + 0.32 * np.sin(radius * 47) + 0.21 * grain))
+    pores = rng.normal(0, 0.055, (size, size))
+    tone = 0.99 + 0.05 * grain + pores - 0.11 * np.maximum(0, rings) ** 3
+    save_rgb((tone[:, :, None] * [158, 114, 73]).clip(0, 255).astype(np.uint8), "Endgrain.png")
+
+    # Irregular throwing marks and speckles in a neutral clay slip, tinted per vessel.
+    wheel = periodic_field(rng, size, 3, 104)
+    clay = 206 + 11 * grain + 6 * wheel + 180 * pores
+    save_rgb(np.repeat(clay[:, :, None], 3, axis=2).clip(0, 255).astype(np.uint8), "Clay.png")
+    save_rgb(height_to_normal(0.5 + 0.05 * wheel + pores, strength=2.2), "Clay_normal.png")
+
+    # Emission along the wick, from the blue base to the amber tip.
+    stops = [0, 0.06, 0.19, 0.43, 0.74, 1]
+    colors = np.array([[82, 48, 60], [133, 139, 196], [255, 216, 138], [255, 182, 62],
+                       [251, 106, 23], [221, 54, 9]])
+    flame = np.stack([np.interp(1-y[:, :8], stops, c) for c in colors.T], axis=-1)
+    save_rgb(flame.astype(np.uint8), "Flame.png")
+
+    # Quiet studio cove below the gallery lights.
+    glow = np.exp(-((y - 0.55) / 0.16) ** 2)
+    studio = (0.18 + 0.82 * glow[:, :16, None]) * [94, 89, 84]
+    save_rgb(studio.astype(np.uint8), "Studio.png")
+
+    # Flax threads alternate over and under their neighbours.
+    weave = np.cos(2*np.pi*32*x) * np.cos(2*np.pi*32*y)
+    flax = (0.8 + 0.14*weave + pores)[:, :, None] * [255, 237, 216]
+    save_rgb(flax.clip(0, 255).astype(np.uint8), "Linen.png")
+
+
 def generate_weathered_table(size=1024):
     """Multi-plank ancient Mesopotamian cedar/tamarisk table with wear hollows, seams, and grain."""
     rng = np.random.default_rng(2600)
@@ -358,6 +392,7 @@ if __name__ == "__main__":
 
     # Weathered ancient table & Mesopotamian architecture textures.
     generate_weathered_table()
+    generate_furnishing_maps()
     generate_mudbrick()
     generate_reed_screen()
     generate_skies()
