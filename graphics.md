@@ -6,13 +6,21 @@ A staged plan to improve how the Royal Game of Ur **looks** (light, materials, s
 
 ## 1. Where things stand
 
+### Next priority — world space & living environment
+
+Build out world-space mid-ground layers and subtle ambient motion behind the table (Phase 3): parallax mudbrick wall and swaying reed screen (using the unused `Mudbrick_*` and `Reed_*` textures kept in `assets/textures/`), plus subtle dust motes drifting slowly through the sunbeam.
+
 ### Implemented
 
-- Each player now has their own set of four dice resting on their side of the board (`+Z` for Light Shell, `-Z` for Dark Shale). Each side casts from their own near-left edge through the open corridor between their reserve and finished stacks, only the most recent roller's dice display scoring glints, and the close-up camera frames whichever side is rolling from either seat (with camera rotation on or off).
-- Local two-player games rotate the view to the active player by default, and rolling mid-rotation now completes cleanly onto the incoming seat even if skipped immediately. Players can disable rotation, and computer games keep the human viewpoint.
+- The table surface was upgraded to a 2K (`2048×2048`) four-plank atlas matching `Table.glb`'s four modelled planks (~10× higher texel density), with crisp wood fibers, open pores, latewood relief, signed-distance physical scratches, seasoning checks and dice dings driven by a Scharr normal map, roughness map, and Qt Quick 3D Parallax Occlusion Mapping (`Table_height.png`, enabled on Medium and High quality).
+- User settings persist across launches via `QSettings` (environment, graphics quality, board finish, `Dice Camera` with `Every Roll` / `First Roll` / `Off` to disable cinematic camera following on dice rolls, music/effects volume, route hints, fast counter moves, reduced motion, two-player seat rotation, and AI difficulty).
+- Each player has their own set of four dice resting on their side of the board (`+Z` for Light Shell, `-Z` for Dark Shale). Each side casts from their own near-left edge through the open corridor between their reserve and finished stacks, only the most recent roller's dice display scoring glints, and the close-up camera frames whichever side is rolling from either seat (with camera rotation on or off).
+- Local two-player games rotate the view to the active player by default, and rolling mid-rotation completes cleanly onto the incoming seat even if skipped immediately. Players can disable rotation, and computer games keep the human viewpoint throughout the computer's turn (including dice rolls).
 - Counters follow the board route. Camera presets use a spring-driven orbit. Dice animation advances with rendered frames.
 - Environment presets use HDR lighting, quality-dependent ambient occlusion and scene-wide shadows. Shadow coverage extends to the camera’s far clipping plane. The old counter shadow decals are gone.
 - A modelled plank table, date bowl, cup, mat, workshop tools and other furnishings replace placeholder shapes. See [models and references](docs/models.md).
+- Release packaging workflow ([release-packages.yml](.github/workflows/release-packages.yml)) and MIT + GPL-3.0-only licensing (`LICENSE`, `THIRD_PARTY_LICENSES.md`, `LICENSES/GPL-3.0-only.txt`) are in place.
+- Unused textures currently kept in `assets/textures/` for the upcoming world-space pass: `Mudbrick_albedo.png`, `Mudbrick_normal.png`, `Reed_albedo.png`, `Reed_normal.png`, `Sky_courtyard.png` and `Sky_dusk.png`.
 
 All six test suites, QML lint and the graphics smoke test passed. The two-player camera was checked at 1920×1080 and 2560×1440, including reduced motion and the fixed-view option.
 
@@ -107,14 +115,14 @@ Qt 6.8 is already required, so `QtQuick3D.Helpers.ExtendedSceneEnvironment` and 
    - Lapis: use a roughness-map variation so the pyrite flecks catch light, which may need a small "fleck" mask texture.
    - Oiled timber: a low clearcoat that wears off at the corners in the worn finish.
    - Dark shale counters and dice: slightly glossy, with edge wear driven by the existing worn maps.
-2. **Proper table mesh:** replace the `#Cube` tabletop, apron and legs with a modelled table in Blender (add it to [tools/blender/ur.py](tools/blender/ur.py) or a new script). It should have rounded and chamfered edges, individual planks with small gaps, end-grain on the edges and a believable leg and stretcher design. Pack it through the existing [pack_models.py](tools/pack_models.py) pipeline.
+2. **Proper table mesh & close-up surface relief:** the modelled plank table (`Table.glb`) is in place, but its `1024×1024` textures look blurry up close and the surface marks read as flat painted brown lines rather than real depressions. Upgrade the table albedo, normal and roughness maps for crisp close-up grain and convincing carved nicks/wear hollows with real bump relief.
 3. **Real props:** replace the placeholder primitives with low-poly modelled props, each on a regenerated GLB:
    - Dusk workshop: cut shell blanks with a curved profile, raw lapis lumps, a copper burin and bow drill, and shell offcuts and dust.
    - Lamplit room: an open terracotta saucer lamp with a wick, a small water jar and a cloth.
    - Courtyard: a reed mat edge, a clay cup and dates in a bowl.
    - Keep props at the **edge of the frame** in table view and check them against the sources, as DESIGN.md requires.
-4. **Counter and dice detail:** add a micro bevel on the counter rim for a crisp specular edge, and vary the dice slightly per die (tip wear, a tiny tint shift) so they don't look cloned.
-5. **Board drawer:** model the working drawer that DESIGN.md calls for, which Phase 6 needs.
+4. **Counter detail:** add a micro bevel on the counter rim for a crisp specular edge (per-die wear and tint variation are deferred to **Gilding the lily**).
+5. **Board drawer:** model the working drawer that DESIGN.md calls for, if desired later.
 
 **Done when:** no primitive shapes are visible in any setting, and the inspect camera holds up at close range.
 
@@ -128,7 +136,7 @@ Goal: the world breathes quietly behind the board but never competes with it.
 2. **Higher-detail backdrop near the horizon:** either upscale the panoramas to 8K, or crop a high-resolution band for the visible horizon and leave the zenith and nadir at low resolution.
 3. **Ambient motion,** all disabled by reduced motion:
    - A reed screen swaying gently through a vertex-shader `CustomMaterial` driven by a time uniform (DESIGN.md's "reed screen moving gently").
-   - Dust motes in the sunbeam using `QtQuick3D.Particles3D`, sparse and slow, visible mainly in the low dice camera.
+   - Subtle dust motes drifting slowly through the sunbeam using `QtQuick3D.Particles3D`, sparse and understated, visible mainly in the low dice camera and warm sunlit settings.
    - Light leaves or cloud shadow drifting across the table in the Courtyard: a slowly scrolling gobo texture in the key light, or a projected decal.
    - Lamplit: replace the looping brightness animation with layered noise flicker, add slight point-light position jitter so shadows breathe, and add a heat shimmer above the flame.
    - Dusk: the sun lowers slowly over a long match by shifting the key light angle and colour a degree or two over about 20 minutes.
@@ -165,10 +173,9 @@ This is where the "feel" comes from. Most of the work is in QML plus a small C++
 
 #### 4.4 Dice
 
-- Extend the dice library: more variation in throw origin, spin axis and bounce count (1–3 bounces). Occasionally have a die bump another die (the clink audio event exists already) or graze the board edge.
-- Make sure dice never visibly interpenetrate the board or each other. Add a debug check that samples every track against the board footprint and the other dice.
-- **Fast roll** for repeated bonus rolls or AI turns: a shorter, single-bounce tumble and no cinematic, as DESIGN.md recommends testing.
-- Add a "**pick up**" motion. On roll, the previous dice lift and gather briefly toward the thrower's side before the new throw, instead of teleporting.
+- Keep the leisurely tabletop throw pace (no fast-roll mode needed). Players who prefer a fixed viewpoint can turn off cinematic camera following via **Settings → Dice Camera → Off** (persisted via `QSettings`).
+- Extend the dice library: more variation in throw origin, spin axis and bounce count (1–3 bounces). Occasionally have a die bump another die (the clink audio event exists already).
+- Trajectory clearance against the board footprint, reserves, finished stacks and resting dice is checked automatically in [controller_test.cpp](tests/controller_test.cpp). Each player has their own set of four dice resting on their side of the board.
 
 #### 4.5 Camera
 
@@ -209,15 +216,24 @@ This is where the "feel" comes from. Most of the work is in QML plus a small C++
 
 ---
 
-### Phase 7: Quality tiers, performance and accessibility
+### Phase 7: Quality tiers, optimisation and accessibility (later)
 
-- **Graphics quality setting** (Low, Medium, High, plus an Auto option based on the first-run frame time):
+- **Graphics quality setting** (Low, Medium, High, persisted across launches; optional Auto later):
   - Low: no SSAO, glow or DoF, medium shadow quality, 2K backdrop and no particles.
   - High: everything on, very high shadows, 4K or 8K backdrop and MSAA 4×.
 - **Budget:** 60 fps at 1080p on integrated graphics at Medium, and 144 fps capable at High on a mid-range discrete GPU. Track it with the Phase 0 overlay.
-- **Texture memory:** compress the large PNG and JPEG textures to KTX2 or Basis where Qt supports it, and generate mipmaps offline. Check the Windows build ([windows.yml](.github/workflows/windows.yml)) in every tier.
+- **Texture memory:** compress the large PNG and JPEG textures to KTX2 or Basis where Qt supports it, and generate mipmaps offline. Check the release workflow ([release-packages.yml](.github/workflows/release-packages.yml)) in every tier.
 - **Reduced motion:** audit every new animation. It must have an instant or cross-fade equivalent, with no camera shake, idle drift, particles or swaying.
 - **Readability checks:** for each setting and tier, check the contrast between light and dark counters and the board, colour-blind simulations of the highlight states, and the overhead view at the minimum window size of 900×600.
+
+---
+
+### Gilding the lily (final polish)
+
+Nice-to-have finishing touches once the table, world space and core polish are complete:
+
+- **Per-die wear and variation:** vary the eight tetrahedral dice slightly per die (subtle tip wear, tiny mineral tint shift) so they don't look cloned at close range.
+- **HUD polish:** gentle fade/rise transitions on popovers and modals, and staggered dice pip readouts in step with the settled dice.
 
 ---
 
@@ -233,10 +249,12 @@ This is where the "feel" comes from. Most of the work is in QML plus a small C++
 | 6 | HDR probes and soft shadows | 1 | ★★ look | M |
 | 7 | Hover states and crafted highlights | 5 | ★★ feel | M |
 | 8 | Modelled table and props | 2 | ★★ look | M–L |
-| 9 | Parallax mid-ground, reeds, dust, lamp flicker | 3 | ★★ atmosphere | M |
-| 10 | Dice variety and fast roll | 4.4 | ★ feel | M |
-| 11 | Drawer, opening sequence and victory | 2.5, 6 | ★★ delight | L |
-| 12 | Quality tiers, compression and Windows check | 7 | Robustness | M |
+| 9 | Table close-up texture sharpness & physical bump/depression relief | 2 | ★★★ look | S–M |
+| 10 | World-space parallax mid-ground, reeds, subtle dust motes in sunbeam, lamp flicker | 3 | ★★ atmosphere | M |
+| 11 | Dice throw variety (preserving leisurely pace) | 4.4 | ★ feel | S–M |
+| 12 | Victory presentation | 6.3 | ★★ delight | M |
+| 13 | Optimisation, compression and quality-tier audit (later) | 7 | Robustness | M |
+| 14 | Gilding the lily (per-die wear/tint variation, final micro-polish) | Final | ★ craft | S |
 
 Milestones 2–5 are cheap and give the most visible improvement. Do them first.
 

@@ -222,6 +222,52 @@ void test_two_sets_of_dice()
     check(activeUpper == 4 && activeLower == 0, "Resumed match highlights Dark Shale's latest roll");
 }
 
+void test_persisted_settings()
+{
+    QTemporaryDir tempDir;
+    check(tempDir.isValid(), "Created temporary directory for settings persistence test");
+
+    {
+        MatchController ctrl;
+        ctrl.setSaveDirectory(tempDir.path());
+        ctrl.setDifficulty(3);
+        ctrl.setDiceCameraMode(MatchController::DiceCamOff);
+        ctrl.setEnvironmentSetting(MatchController::EnvLamplitRoom);
+        ctrl.setGraphicsQuality(2);
+        ctrl.setWeatheredBoard(false);
+        ctrl.setReducedMotion(true);
+        ctrl.setSoundMuted(true);
+        ctrl.setMusicVolume(0.85f);
+        ctrl.setEffectsVolume(0.35f);
+        ctrl.setFlipBoardTwoPlayer(false);
+        ctrl.setShowRouteHints(false);
+        ctrl.setFastMoves(true);
+    }
+
+    MatchController reloaded;
+    reloaded.setSaveDirectory(tempDir.path());
+    check(reloaded.difficulty() == 3, "Persisted difficulty restored");
+    check(reloaded.diceCameraMode() == MatchController::DiceCamOff, "Persisted dice camera mode restored");
+    check(reloaded.environmentSetting() == MatchController::EnvLamplitRoom, "Persisted environment restored");
+    check(reloaded.graphicsQuality() == 2, "Persisted graphics quality restored");
+    check(!reloaded.weatheredBoard(), "Persisted board finish restored");
+    check(reloaded.reducedMotion(), "Persisted reduced motion restored");
+    check(reloaded.soundMuted(), "Persisted mute state restored");
+    check(std::abs(reloaded.musicVolume() - 0.85f) < 0.01f, "Persisted music volume restored");
+    check(std::abs(reloaded.effectsVolume() - 0.35f) < 0.01f, "Persisted effects volume restored");
+    check(!reloaded.flipBoardTwoPlayer(), "Persisted two-player flip setting restored");
+    check(!reloaded.showRouteHints(), "Persisted route hints setting restored");
+    check(reloaded.fastMoves(), "Persisted fast moves setting restored");
+
+    // Verify DiceCamOff keeps cinematic camera disabled even when reduced motion is off.
+    reloaded.setReducedMotion(false);
+    reloaded.startTwoPlayers();
+    reloaded.rollDice();
+    check(reloaded.isRolling() && !reloaded.cinematicCameraActive(),
+          "DiceCamOff disables cinematic camera following during a throw");
+    reloaded.skipDiceAnimation();
+}
+
 void test_dice_frame_pacing()
 {
     QTemporaryDir tempDir;
@@ -382,6 +428,11 @@ void test_route_and_input()
     ctrl.selectCounterById(4);
     check(!ctrl.moveAnimating() && position(ctrl, 1).y() == 0 && position(ctrl, 4).y() > 0,
           "Changing reserve choice lifts only the chosen piece");
+    ctrl.selectCounterById(4);
+    check(!ctrl.moveAnimating() && ctrl.selectedFrom() < 0 && ctrl.previewTo() < 0
+              && position(ctrl, 4).y() == 0,
+          "Clicking the already-selected piece cancels the move instead of confirming");
+    ctrl.selectCounterById(4);
     ctrl.confirmSelectedMove();
     check(moveTarget(ctrl, 4).isEmpty(), "No stale preview during a move");
     const auto path = ctrl.lastMovePath();
@@ -475,7 +526,8 @@ void test_ai_move_handoff()
     check(!ctrl.moveAnimating() && ctrl.upperReserve() == 6, "AI move uses the shorter timing");
     QTimer::singleShot(1500, &wait, &QEventLoop::quit);
     wait.exec();
-    check(ctrl.isRolling(), "Computer takes its bonus roll after landing");
+    check(ctrl.isRolling() && !ctrl.cinematicCameraActive(),
+          "Computer takes its bonus roll without moving the player's camera");
     ctrl.returnToTitle();
 }
 
@@ -616,6 +668,7 @@ int main(int argc, char *argv[])
     test_dice_simulation_all_16_patterns();
     test_second_player_camera();
     test_two_sets_of_dice();
+    test_persisted_settings();
     test_dice_frame_pacing();
     test_controller_skip_and_save_resume();
     test_counter_motion();

@@ -168,59 +168,261 @@ def generate_furnishing_maps(size=512):
     save_rgb(flax.clip(0, 255).astype(np.uint8), "Linen.png")
 
 
-def generate_weathered_table(size=1024):
-    """Multi-plank ancient Mesopotamian cedar/tamarisk table with wear hollows, seams, and grain."""
+def _carve_table_features(rng, size, n_planks, band_h):
+    """Carve crisp physical scratches, seasoning checks, and dice dings into a heightfield.
+
+    Returns (depression, lip, roughness_boost, cavity_ao) arrays in float32.
+    Uses exact local distance fields (no box blur) so normal and height maps read
+    as real physical depressions with sunlit shoulders rather than painted lines.
+    """
+    depression = np.zeros((size, size), dtype=np.float32)
+    lip = np.zeros((size, size), dtype=np.float32)
+    rough_boost = np.zeros((size, size), dtype=np.float32)
+    cavity_ao = np.zeros((size, size), dtype=np.float32)
+
+    def add_stroke(x0, y0, length, angle, bend, half_w, depth, ao_scale, rough_scale, y_min, y_max):
+        n_seg = max(6, int(length / 10.0))
+        ts = np.linspace(0.0, 1.0, n_seg + 1, dtype=np.float32)
+        ca, sa = float(np.cos(angle)), float(np.sin(angle))
+        px = x0 + ca * length * ts - sa * bend * np.sin(np.pi * ts)
+        py = y0 + sa * length * ts + ca * bend * np.sin(np.pi * ts)
+        py = np.clip(py, y_min + half_w * 2.6, y_max - half_w * 2.6)
+
+        pad = int(np.ceil(half_w * 3.0)) + 2
+        iy0 = max(y_min, int(np.floor(py.min())) - pad)
+        iy1 = min(y_max, int(np.ceil(py.max())) + pad + 1)
+        ix0 = int(np.floor(px.min())) - pad
+        ix1 = int(np.ceil(px.max())) + pad + 1
+        if iy1 <= iy0 or ix1 <= ix0:
+            return
+
+        gy = np.arange(iy0, iy1, dtype=np.float32)[:, None]
+        gx = np.arange(ix0, ix1, dtype=np.float32)[None, :]
+        min_d2 = np.full((iy1 - iy0, ix1 - ix0), 1e9, dtype=np.float32)
+        best_t = np.zeros_like(min_d2)
+
+        for k in range(n_seg):
+            ax, ay = float(px[k]), float(py[k])
+            bx, by = float(px[k + 1]), float(py[k + 1])
+            dx, dy = bx - ax, by - ay
+            seg_len2 = max(1e-5, dx * dx + dy * dy)
+            u = np.clip(((gx - ax) * dx + (gy - ay) * dy) / seg_len2, 0.0, 1.0)
+            cx = ax + u * dx
+            cy = ay + u * dy
+            d2 = (gx - cx) ** 2 + (gy - cy) ** 2
+            closer = d2 < min_d2
+            min_d2 = np.where(closer, d2, min_d2)
+            best_t = np.where(closer, (k + u) / n_seg, best_t)
+
+        dist = np.sqrt(min_d2)
+        taper = np.maximum(0.0, np.sin(np.pi * np.clip(best_t, 0.0, 1.0))) ** 0.55
+        u = dist / half_w
+        inside = np.clip(1.0 - u * u, 0.0, 1.0) ** 1.35
+        groove = depth * taper * inside
+        shoulder = depth * 0.16 * taper * np.exp(-((u - 1.28) / 0.42) ** 2)
+        trough = np.clip(1.0 - (dist / (half_w * 0.92)) ** 2, 0.0, 1.0) * taper
+
+        xs = np.arange(ix0, ix1, dtype=np.int32) % size
+        depression[iy0:iy1, xs] = np.maximum(depression[iy0:iy1, xs], groove)
+        lip[iy0:iy1, xs] = np.maximum(lip[iy0:iy1, xs], shoulder)
+        rough_boost[iy0:iy1, xs] = np.maximum(rough_boost[iy0:iy1, xs], trough * rough_scale)
+        cavity_ao[iy0:iy1, xs] = np.maximum(cavity_ao[iy0:iy1, xs], trough * ao_scale)
+
+    def add_ding(cx, cy, rx, ry, angle, depth, tri_weight, y_min, y_max):
+        rmax = max(rx, ry)
+        pad = int(np.ceil(rmax * 2.8)) + 2
+        iy0 = max(y_min, int(np.floor(cy)) - pad)
+        iy1 = min(y_max, int(np.ceil(cy)) + pad + 1)
+        ix0 = int(np.floor(cx)) - pad
+        ix1 = int(np.ceil(cx)) + pad + 1
+        if iy1 <= iy0 or ix1 <= ix0:
+            return
+        gy = np.arange(iy0, iy1, dtype=np.float32)[:, None] - cy
+        gx = np.arange(ix0, ix1, dtype=np.float32)[None, :] - cx
+        ca, sa = float(np.cos(angle)), float(np.sin(angle))
+        lx = (gx * ca + gy * sa) / rx
+        ly = (-gx * sa + gy * ca) / ry
+        r = np.sqrt(lx * lx + ly * ly)
+        # Subtle tetrahedral corner dent modulation for organic dice impacts.
+        theta = np.arctan2(ly, lx)
+        u = r / (1.0 + tri_weight * np.cos(3.0 * theta))
+        bowl = depth * (np.clip(1.0 - u * u, 0.0, 1.0) ** 1.55)
+        rim = depth * 0.18 * np.exp(-((u - 1.18) / 0.38) ** 2)
+        trough = np.clip(1.0 - (u / 0.9) ** 2, 0.0, 1.0)
+
+        xs = np.arange(ix0, ix1, dtype=np.int32) % size
+        depression[iy0:iy1, xs] = np.maximum(depression[iy0:iy1, xs], bowl)
+        lip[iy0:iy1, xs] = np.maximum(lip[iy0:iy1, xs], rim)
+        rough_boost[iy0:iy1, xs] = np.maximum(rough_boost[iy0:iy1, xs], trough * 0.18)
+        cavity_ao[iy0:iy1, xs] = np.maximum(cavity_ao[iy0:iy1, xs], trough * 0.14)
+
+    for p in range(n_planks):
+        y_min = p * band_h + 14
+        y_max = (p + 1) * band_h - 14
+        # 1) Fine carved scratches and board-sliding scuffs (tapered V/U grooves).
+        for _ in range(28):
+            x0 = rng.uniform(0, size)
+            y0 = rng.uniform(y_min + 20, y_max - 20)
+            length = rng.uniform(22.0, 130.0)
+            angle = rng.normal(0.0, 0.28) if rng.random() < 0.72 else rng.uniform(-1.2, 1.2)
+            bend = rng.uniform(-7.0, 7.0)
+            half_w = rng.uniform(1.2, 2.7)
+            depth = rng.uniform(0.14, 0.30)
+            add_stroke(x0, y0, length, angle, bend, half_w, depth, 0.16, 0.22, y_min, y_max)
+
+        # 2) Crisp longitudinal dry-seasoning checks following the wood grain.
+        for _ in range(7):
+            x0 = rng.uniform(0, size)
+            y0 = rng.uniform(y_min + 18, y_max - 18)
+            length = rng.uniform(55.0, 190.0)
+            angle = rng.normal(0.0, 0.045)
+            bend = rng.uniform(-3.0, 3.0)
+            half_w = rng.uniform(0.95, 1.65)
+            depth = rng.uniform(0.28, 0.44)
+            add_stroke(x0, y0, length, angle, bend, half_w, depth, 0.28, 0.28, y_min, y_max)
+
+        # 3) Subtle tetrahedral dice dings and small impact dents in the cedar.
+        for _ in range(36):
+            cx = rng.uniform(0, size)
+            cy = rng.uniform(y_min + 16, y_max - 16)
+            rx = rng.uniform(2.6, 6.2)
+            ry = rx * rng.uniform(0.65, 1.15)
+            angle = rng.uniform(0.0, 2.0 * np.pi)
+            depth = rng.uniform(0.16, 0.32)
+            tri = rng.uniform(0.05, 0.16)
+            add_ding(cx, cy, rx, ry, angle, depth, tri, y_min, y_max)
+
+    return depression, lip, rough_boost, cavity_ao
+
+
+def height_to_normal_scharr(height, strength=10.0):
+    """Isotropic 3x3 Scharr gradient normal map (OpenGL/Qt +Y tangent convention)."""
+    h_u = np.roll(height, 1, axis=0)
+    h_d = np.roll(height, -1, axis=0)
+    h_l = np.roll(height, 1, axis=1)
+    h_r = np.roll(height, -1, axis=1)
+    h_ul = np.roll(h_u, 1, axis=1)
+    h_ur = np.roll(h_u, -1, axis=1)
+    h_dl = np.roll(h_d, 1, axis=1)
+    h_dr = np.roll(h_d, -1, axis=1)
+
+    gx = ((3.0 * h_ur + 10.0 * h_r + 3.0 * h_dr) - (3.0 * h_ul + 10.0 * h_l + 3.0 * h_dl)) / 32.0 * strength
+    gy = ((3.0 * h_dl + 10.0 * h_d + 3.0 * h_dr) - (3.0 * h_ul + 10.0 * h_u + 3.0 * h_ur)) / 32.0 * strength
+    nx = -gx
+    ny = gy
+    nz = np.ones_like(height)
+    inv_len = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    rgb = np.stack([nx * inv_len * 0.5 + 0.5, ny * inv_len * 0.5 + 0.5, nz * inv_len * 0.5 + 0.5], axis=-1)
+    return np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
+
+
+def generate_weathered_table(size=2048):
+    """Four-plank 2K ancient Mesopotamian cedar/tamarisk atlas with crisp grain, pores and carved wear."""
     rng = np.random.default_rng(2600)
     y, x = np.mgrid[:size, :size].astype(np.float32) / size
 
-    # Five horizontal planks running along X with distinct tones and carved seams.
-    n_planks = 5
+    n_planks = 4
+    band_h = size // n_planks
     plank_f = y * n_planks
-    plank_idx = np.floor(plank_f).astype(np.int32)
-    plank_frac = plank_f - plank_idx
+    plank_idx = np.clip(np.floor(plank_f).astype(np.int32), 0, n_planks - 1)
+    plank_v = plank_f - plank_idx
 
-    # Slight wavy hand-planed seam lines.
-    seam_wobble = periodic_field(rng, size, 12, 8) * 0.008
-    dist_seam = np.minimum(plank_frac + seam_wobble, 1.0 - plank_frac - seam_wobble)
-    seam_groove = np.exp(-np.clip(dist_seam / 0.014, 0.0, 6.0) ** 2)
+    # Distinct per-plank tone, hue warmth, ring spacing and cathedral phase (matching the 4 modelled planks).
+    plank_tones = np.array([0.95, 1.04, 0.92, 1.01], dtype=np.float32)[plank_idx]
+    plank_warm = np.array([0.02, -0.015, 0.01, -0.02], dtype=np.float32)[plank_idx]
+    plank_phase = np.array([0.11, 0.47, 0.83, 0.29], dtype=np.float32)[plank_idx]
+    plank_freq = np.array([15.5, 18.0, 14.0, 17.0], dtype=np.float32)[plank_idx]
 
-    # Distinct per-plank phase offsets so wood grain doesn't continue across plank joins.
-    plank_tones = np.array([0.94, 1.05, 0.90, 1.03, 0.96], dtype=np.float32)[plank_idx]
-    plank_phase = np.array([0.0, 0.37, 0.71, 0.19, 0.58], dtype=np.float32)[plank_idx]
-
-    warp = fbm(rng, size, (4, 8, 16))
-    fine_grain = periodic_field(rng, size, 18, 220)
-    pores = periodic_field(rng, size, 48, 512)
+    # Broad grain warp + hand-planed surface undulation.
+    warp = fbm(rng, size, (4, 8, 16, 32))
+    adze_undulation = periodic_field(rng, size, 12, 16)
     broad_wear = fbm(rng, size, (3, 6, 12))
 
-    # Wood rings & cathedral grain along X.
-    rings = np.sin(2.0 * np.pi * (y * 28.0 + plank_phase * 5.0 + 0.55 * warp + 0.14 * np.sin(2.0 * np.pi * x * 2.0 + plank_phase * 6.0)))
-    grain = 0.42 * rings + 0.32 * fine_grain + 0.18 * pores + 0.25 * broad_wear
+    # Subtle small wood knots that organically deflect nearby rings.
+    knot_deflect = np.zeros((size, size), dtype=np.float32)
+    knot_dark = np.zeros((size, size), dtype=np.float32)
+    knot_bump = np.zeros((size, size), dtype=np.float32)
+    for p in range(n_planks):
+        kx = rng.uniform(0.12, 0.88)
+        ky = (p + rng.uniform(0.24, 0.76)) / n_planks
+        dx = ((x - kx + 0.5) % 1.0) - 0.5
+        dy = (y - ky) * n_planks
+        r2 = (dx / 0.048) ** 2 + (dy / 0.14) ** 2
+        knot_deflect += 0.36 * np.exp(-r2 * 1.1) * np.sign(dy + 1e-4)
+        knot_core = np.exp(-r2 * 5.2)
+        knot_dark = np.maximum(knot_dark, knot_core * 0.42)
+        knot_bump += knot_core * 0.06 - np.exp(-((np.sqrt(r2) - 0.55) / 0.14) ** 2) * 0.05
 
-    # Hand-rubbed pale wear patches & subtle scratches/dents from dice and elbows.
-    scratches = add_micro_scratches(rng, size, 140, (20, 140), intensity=0.16)
-    scuffs = np.clip(broad_wear, 0.0, 1.0)
+    # Asymmetric growth rings: narrow dense dark latewood bands + wider lighter earlywood.
+    cathedral = 0.22 * np.sin(2.0 * np.pi * (x * 2.0 + plank_phase * 3.0))
+    ring_phase = 2.0 * np.pi * (plank_v * plank_freq + plank_phase * 5.0 + 0.48 * warp + cathedral + knot_deflect)
+    ring_wave = 0.5 + 0.5 * np.sin(ring_phase)
+    latewood = ring_wave ** 2.6
+    earlywood = 1.0 - latewood
 
-    # Natural unstained weathered cedar / tamarisk (sun-cured warm honey & pale driftwood tan).
+    # Crisp high-frequency longitudinal wood fibers and open vessels/pores.
+    fiber_med = periodic_field(rng, size, 28, 384)
+    fiber_fine = periodic_field(rng, size, 64, 1024)
+    micro_grain = periodic_field(rng, size, 256, 1024)
+    pore_field = periodic_field(rng, size, 160, 1024)
+    pores = np.clip((pore_field - 0.62) / 0.38, 0.0, 1.0) ** 1.4 * (0.35 + 0.65 * earlywood)
+
+    # Physical carved wear: sharp scratches, seasoning checks and tetrahedral dice dings.
+    depression, lip, wear_rough, wear_ao = _carve_table_features(rng, size, n_planks, band_h)
+
+    # Natural unstained weathered cedar / tamarisk palette (harmonised with existing presets).
     base_rgb = np.array([0.67, 0.54, 0.39], dtype=np.float32)
-    bleach_rgb = np.array([0.81, 0.71, 0.55], dtype=np.float32)
-    crevice_rgb = np.array([0.30, 0.22, 0.14], dtype=np.float32)
+    late_rgb = np.array([0.46, 0.34, 0.22], dtype=np.float32)
+    bleach_rgb = np.array([0.80, 0.69, 0.53], dtype=np.float32)
+    crevice_rgb = np.array([0.24, 0.17, 0.11], dtype=np.float32)
 
-    albedo = base_rgb * plank_tones[:, :, None] * np.clip(1.0 + 0.20 * grain[:, :, None], 0.68, 1.24)
-    # Sun-bleached & hand-worn paler natural wood patches.
-    albedo = albedo * (1.0 - 0.34 * scuffs[:, :, None]) + bleach_rgb * (0.34 * scuffs[:, :, None])
-    # Warm dusty tan settled in plank grooves and fine scuffs.
-    dark_mask = np.clip(seam_groove * 0.78 + np.clip(-scratches * 1.6, 0.0, 0.35), 0.0, 0.82)
-    albedo = albedo * (1.0 - dark_mask[:, :, None]) + crevice_rgb * dark_mask[:, :, None]
+    # Blend earlywood and denser latewood + crisp longitudinal fiber texture.
+    fiber_mod = np.clip(1.0 + 0.11 * fiber_med + 0.08 * fiber_fine + 0.04 * micro_grain + 0.07 * broad_wear, 0.72, 1.24)
+    wood = base_rgb * (1.0 - 0.48 * latewood[:, :, None]) + late_rgb * (0.48 * latewood[:, :, None])
+    wood = wood * plank_tones[:, :, None] * fiber_mod[:, :, None]
+    wood[:, :, 0] += plank_warm
+    wood[:, :, 2] -= plank_warm * 0.6
+
+    # Sun-bleached & hand-rubbed pale wear patches across the tabletop.
+    scuffs = np.clip(broad_wear * 0.85, 0.0, 1.0)
+    albedo = wood * (1.0 - 0.26 * scuffs[:, :, None]) + bleach_rgb * (0.26 * scuffs[:, :, None])
+    # Subtle knot core darkening and open wood pores.
+    albedo = albedo * (1.0 - knot_dark[:, :, None]) + crevice_rgb * (knot_dark[:, :, None] * 0.85)
+    albedo = albedo * (1.0 - 0.34 * pores[:, :, None]) + crevice_rgb * (0.34 * pores[:, :, None])
+    # Only subtle crevice shadowing inside physical depressions (no thick painted brown lines),
+    # plus a faint pale bruised shoulder highlight along fresh rims.
+    albedo = albedo * (1.0 - wear_ao[:, :, None]) + crevice_rgb * (wear_ao[:, :, None] * 0.85)
+    albedo = albedo + bleach_rgb * (lip[:, :, None] * 0.22)
     save_rgb(np.clip(albedo * 255.0, 0, 255).astype(np.uint8), "Table_albedo.png")
 
-    # Normal map: plank seams + grain ridges + nicks.
-    height = 0.58 + 0.16 * grain - 0.42 * seam_groove + scratches * 0.85
+    # Continuous physical heightfield: smooth hand-planed cedar with subtle latewood relief
+    # and crisp, deeper carved scratches, checks and dice dings.
+    height = (
+        0.62
+        + 0.024 * adze_undulation
+        + 0.036 * latewood
+        + 0.017 * fiber_med
+        + 0.013 * fiber_fine
+        + 0.008 * micro_grain
+        + knot_bump
+        - 0.035 * pores
+        - depression
+        + lip
+    )
     height = np.clip(height, 0.0, 1.0)
-    save_rgb(height_to_normal(height, strength=7.5), "Table_normal.png")
+    save_gray(height, "Table_height.png")
+    save_rgb(height_to_normal_scharr(height, strength=10.5), "Table_normal.png")
 
-    # Roughness: worn smooth grain crests (0.46) vs dusty plank seams & nicks (0.90).
-    rough = 0.64 - 0.14 * scuffs + 0.28 * seam_groove - 0.08 * np.clip(rings, -1.0, 1.0) + np.clip(-scratches * 1.8, 0.0, 0.22)
+    # Roughness: hand-burnished latewood & raised shoulders (0.36-0.48) vs matte open pores & carved troughs (0.85-0.94).
+    rough = (
+        0.60
+        - 0.12 * scuffs
+        - 0.09 * latewood
+        - 0.04 * fiber_fine
+        - 0.16 * lip
+        + 0.20 * pores
+        + wear_rough
+    )
     save_gray(np.clip(rough, 0.34, 0.94), "Table_roughness.png")
 
 

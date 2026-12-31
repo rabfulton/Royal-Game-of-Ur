@@ -10,7 +10,7 @@ Item {
 
     required property MatchController match
     readonly property var environmentPreset: Environments.settings[match.environmentSetting]
-    property int graphicsQuality: 1
+    property int graphicsQuality: match.graphicsQuality
     readonly property bool lowQuality: graphicsQuality === 0
     readonly property bool highQuality: graphicsQuality === 2
     readonly property alias renderStats: view3d.renderStats
@@ -466,6 +466,7 @@ Item {
         MesopotamiaBackdrop {
             preset: sceneRoot.environmentPreset
             reducedMotion: sceneRoot.match.reducedMotion
+            highRelief: !sceneRoot.lowQuality
         }
 
         // The reconstructed British Museum Ur board (1928,1009.378) with bump-mapped inlays.

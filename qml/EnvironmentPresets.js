@@ -7,7 +7,7 @@ const settings = [
         keyRotation: Qt.vector3d(-23, -142, 0), keyColor: "#ffdaaa", keyPower: 1.58,
         shadow: 88,
         fillColor: "#f2dfc6", fillPower: 0.38, rimColor: "#ffbe73", rimPower: 0.26,
-        tableTint: "#c4b8ac", tableRelief: 0.70,
+        tableTint: "#c4b8ac", tableRelief: 0.95,
         exposure: 1.04, whitePoint: 1.0, saturation: 0.98
     },
     { // River Terrace
@@ -15,7 +15,7 @@ const settings = [
         keyRotation: Qt.vector3d(-25, 140, 0), keyColor: "#ffe5bf", keyPower: 1.62,
         shadow: 72,
         fillColor: "#c4e2ff", fillPower: 0.44, rimColor: "#ffd4a8", rimPower: 0.28,
-        tableTint: "#b0acaa", tableRelief: 0.70,
+        tableTint: "#b0acaa", tableRelief: 0.95,
         exposure: 1.02, whitePoint: 1.0, saturation: 0.94
     },
     { // Dusk Workshop
@@ -23,7 +23,7 @@ const settings = [
         keyRotation: Qt.vector3d(-17, -148, 0), keyColor: "#ffa359", keyPower: 1.72,
         shadow: 76,
         fillColor: "#8ab6c9", fillPower: 0.38, rimColor: "#ffbe73", rimPower: 0.28,
-        tableTint: "#bdaba2", tableRelief: 0.68,
+        tableTint: "#bdaba2", tableRelief: 0.98,
         exposure: 1.06, whitePoint: 1.0, saturation: 0.95
     },
     { // Lamplit Room
@@ -32,7 +32,7 @@ const settings = [
         shadow: 78,
         fillColor: "#b0b8c9", fillPower: 0.29, rimColor: "#ffcf9c", rimPower: 0.24,
         lampColor: "#ffac61", lampPower: 3.4, lampFalloff: 0.70,
-        tableTint: "#997e71", tableRelief: 0.56,
+        tableTint: "#997e71", tableRelief: 0.85,
         exposure: 1.0, whitePoint: 1.0, saturation: 0.92
     },
     { // Museum

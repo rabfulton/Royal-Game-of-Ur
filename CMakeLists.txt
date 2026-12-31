@@ -159,6 +159,7 @@ set(texture_files
     assets/textures/Rivershell_roughness.png
     assets/textures/Rivershell_worn.png
     assets/textures/Table_albedo.png
+    assets/textures/Table_height.png
     assets/textures/Table_normal.png
     assets/textures/Table_roughness.png
 )
@@ -188,7 +189,8 @@ endif()
 
 install(TARGETS royal-game-of-ur RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(WIN32)
-    install(FILES LICENSE README.md DESTINATION .)
+    install(FILES LICENSE THIRD_PARTY_LICENSES.md README.md DESTINATION .)
+    install(FILES LICENSES/GPL-3.0-only.txt DESTINATION LICENSES)
     set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
     include(InstallRequiredSystemLibraries)
@@ -205,9 +207,10 @@ if(WIN32)
 endif()
 
 install(FILES packaging/royal-game-of-ur.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/royal-game-of-ur)
+install(FILES LICENSE THIRD_PARTY_LICENSES.md LICENSES/GPL-3.0-only.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/royal-game-of-ur)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/royal-game-of-ur RENAME copyright)
-install(FILES README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/royal-game-of-ur)
+install(FILES THIRD_PARTY_LICENSES.md README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/royal-game-of-ur)
 
 if(UR_BUILD_PACKAGES)
     if(NOT CMAKE_INSTALL_PREFIX STREQUAL "/usr")

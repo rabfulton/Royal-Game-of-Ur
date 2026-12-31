@@ -45,6 +45,7 @@ int captureScene(const QStringList &arguments)
     }
 
     qputenv("UR_NO_AUDIO", "1");
+    qputenv("UR_NO_SETTINGS", "1");
     QQmlApplicationEngine engine;
     engine.loadFromModule("RoyalGameOfUr", "Capture");
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));

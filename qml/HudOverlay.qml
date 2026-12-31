@@ -10,7 +10,6 @@ Item {
     signal presetRequested(string preset)
     signal openRules()
 
-    property int graphicsQuality: 1
     property bool settingsOpen: false
 
     visible: !match.inTitleScreen
@@ -178,8 +177,8 @@ Item {
                         required property int index
                         width: (parent.width - 80) / 3
                         label: modelData
-                        selected: hudRoot.graphicsQuality === index
-                        onClicked: hudRoot.graphicsQuality = index
+                        selected: hudRoot.match.graphicsQuality === index
+                        onClicked: hudRoot.match.graphicsQuality = index
                     }
                 }
             }

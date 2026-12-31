@@ -88,6 +88,7 @@ class MatchController : public QObject
     Q_PROPERTY(int difficulty READ difficulty WRITE setDifficulty NOTIFY settingsChanged)
     Q_PROPERTY(int diceCameraMode READ diceCameraMode WRITE setDiceCameraMode NOTIFY settingsChanged)
     Q_PROPERTY(int environmentSetting READ environmentSetting WRITE setEnvironmentSetting NOTIFY settingsChanged)
+    Q_PROPERTY(int graphicsQuality READ graphicsQuality WRITE setGraphicsQuality NOTIFY settingsChanged)
     Q_PROPERTY(bool weatheredBoard READ weatheredBoard WRITE setWeatheredBoard NOTIFY settingsChanged)
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY settingsChanged)
     Q_PROPERTY(bool soundMuted READ soundMuted WRITE setSoundMuted NOTIFY settingsChanged)
@@ -169,6 +170,7 @@ public:
     int difficulty() const { return static_cast<int>(m_difficulty); }
     int diceCameraMode() const { return m_diceCameraMode; }
     int environmentSetting() const { return m_environmentSetting; }
+    int graphicsQuality() const { return m_graphicsQuality; }
     bool weatheredBoard() const { return m_weatheredBoard; }
     bool reducedMotion() const { return m_reducedMotion; }
     bool soundMuted() const { return m_sound.muted(); }
@@ -181,6 +183,7 @@ public:
     void setDifficulty(int d);
     void setDiceCameraMode(int mode);
     void setEnvironmentSetting(int env);
+    void setGraphicsQuality(int quality);
     void setWeatheredBoard(bool enabled);
     void setReducedMotion(bool enabled);
     void setSoundMuted(bool muted);
@@ -289,6 +292,8 @@ private:
     QString sideName(ur::Side side) const;
 
     QString saveFilePath() const;
+    void loadSettings();
+    void saveSettings() const;
     void persistMatch();
     void checkSavedMatchExists();
     void clearSavedMatch();
@@ -330,6 +335,7 @@ private:
     ur::ai::Difficulty m_difficulty{ur::ai::Difficulty::Apprentice};
     int m_diceCameraMode{DiceCamEveryRoll};
     int m_environmentSetting{EnvCourtyardUr};
+    int m_graphicsQuality{1};
     bool m_weatheredBoard{true};
     bool m_reducedMotion{false};
     bool m_flipBoardTwoPlayer{true};

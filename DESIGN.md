@@ -152,13 +152,13 @@ Keep one CMake project and one set of scenes. Use [Qt's rendering abstraction](h
 
 Keep the rules and AI independent of Qt. Use Qt resources for bundled content and standard application data locations for saves. Avoid assumptions about the working directory, filename case or a Unix shell at runtime.
 
-The [Windows workflow](.github/workflows/windows.yml) keeps the entire [MSVC toolchain](https://doc.qt.io/qt-6/windows.html) on GitHub-hosted runners. It can build the prototype now. CMake runs [Qt's QML deployment script](https://doc.qt.io/qt-6/qt-generate-deploy-qml-app-script.html) at install time. On Windows this stages QML imports and invokes [windeployqt](https://doc.qt.io/qt-6/windows-deployment.html). A second runner exercises the downloaded package. See the [build and verification instructions](README.md).
+The [release workflow](.github/workflows/release-packages.yml) keeps the entire [MSVC toolchain](https://doc.qt.io/qt-6/windows.html) on GitHub-hosted runners. It builds Windows ZIPs alongside Linux DEB/RPM packages and an Arch `PKGBUILD`. CMake runs [Qt's QML deployment script](https://doc.qt.io/qt-6/qt-generate-deploy-qml-app-script.html) at install time. On Windows this stages QML imports and invokes [windeployqt](https://doc.qt.io/qt-6/windows-deployment.html). A second runner exercises the downloaded package. See the [build and verification instructions](README.md).
 
 Keep the dependency direction simple. The Qt application owns the match and passes plain game positions to the rules engine and AI. The core accepts a move or roll and produces the next position and events. Only the presentation layer interprets those events as animations and sound. For cross-platform saves, store a version, ruleset, positions and actual rolls using explicit fields. Avoid serialising raw C++ memory or relying on random distributions producing identical sequences across compilers.
 
 Ship exported models, materials and audio through Qt resources or explicit CMake install rules. Blender stays an authoring tool. When adding a Qt module, update the CMake dependency and the Windows package list together. Run the workflow after dependency, asset or rendering changes. Check rendering, sound, input, display scaling and save/resume on a clean Windows desktop before advertising Windows support.
 
-**Open decision** — Qt lists Quick 3D under GPLv3 or a commercial licence. Choose the project's distribution terms before release and review asset licences separately.
+**Licensing** — Original source code and assets are licensed under MIT (`LICENSE`). Because binaries link against and (on Windows) redistribute Qt Quick 3D under GPLv3, binary distributions are governed by GPL-3.0-only (`THIRD_PARTY_LICENSES.md` and `LICENSES/GPL-3.0-only.txt`).
 
 ## Development milestones
 

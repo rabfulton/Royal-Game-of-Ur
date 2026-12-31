@@ -23,7 +23,6 @@ Window {
 
         BoardScene {
             id: boardScene
-            graphicsQuality: hud.graphicsQuality
             enabled: !rulesModal.open && !hud.settingsOpen
             anchors.fill: parent
             match: controller

@@ -4,11 +4,13 @@
 #include <QFile>
 #include <QMetaObject>
 #include <QPointer>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <memory>
 #include <thread>
 
 namespace {
@@ -110,6 +112,7 @@ MatchController::MatchController(QObject *parent)
     , m_rng(std::random_device{}())
 {
     buildBoardSquares();
+    loadSettings();
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
     m_lastRoll = ur::DiceRoll::from_pattern(0b0101); // Preview pose: 2 marked, 2 unmarked.
     m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(
@@ -323,6 +326,7 @@ void MatchController::setDifficulty(int d)
         return;
     m_difficulty = diff;
     m_record.ai_difficulty = std::string(ur::ai::difficulty_to_string(diff));
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -332,6 +336,7 @@ void MatchController::setDiceCameraMode(int mode)
     if (m_diceCameraMode == clamped)
         return;
     m_diceCameraMode = clamped;
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -341,6 +346,17 @@ void MatchController::setEnvironmentSetting(int env)
     if (m_environmentSetting == clamped)
         return;
     m_environmentSetting = clamped;
+    saveSettings();
+    emit settingsChanged();
+}
+
+void MatchController::setGraphicsQuality(int quality)
+{
+    const int clamped = std::clamp(quality, 0, 2);
+    if (m_graphicsQuality == clamped)
+        return;
+    m_graphicsQuality = clamped;
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -349,6 +365,7 @@ void MatchController::setWeatheredBoard(bool enabled)
     if (m_weatheredBoard == enabled)
         return;
     m_weatheredBoard = enabled;
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -357,12 +374,17 @@ void MatchController::setSoundMuted(bool muted)
     if (m_sound.muted() == muted)
         return;
     m_sound.setMuted(muted);
+    saveSettings();
     emit settingsChanged();
 }
 
 void MatchController::setMusicVolume(float volume)
 {
-    m_sound.setMusicVolume(volume);
+    const float clamped = std::clamp(volume, 0.0f, 1.0f);
+    if (std::abs(m_sound.musicVolume() - clamped) < 0.005f)
+        return;
+    m_sound.setMusicVolume(clamped);
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -372,6 +394,7 @@ void MatchController::setEffectsVolume(float vol)
     if (std::abs(m_sound.effectsVolume() - clamped) < 0.005f)
         return;
     m_sound.setEffectsVolume(clamped);
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -380,6 +403,7 @@ void MatchController::setFastMoves(bool enabled)
     if (m_fastMoves == enabled)
         return;
     m_fastMoves = enabled;
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -390,6 +414,7 @@ void MatchController::setReducedMotion(bool enabled)
     m_reducedMotion = enabled;
     if (enabled)
         skipMoveAnimation();
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -398,6 +423,7 @@ void MatchController::setFlipBoardTwoPlayer(bool enabled)
     if (m_flipBoardTwoPlayer == enabled)
         return;
     m_flipBoardTwoPlayer = enabled;
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -406,6 +432,7 @@ void MatchController::setShowRouteHints(bool enabled)
     if (m_showRouteHints == enabled)
         return;
     m_showRouteHints = enabled;
+    saveSettings();
     emit settingsChanged();
 }
 
@@ -633,7 +660,8 @@ void MatchController::rollDice()
     m_nextImpactIndex = 0;
     m_sound.playDiceToss(sim.cluster_center(0.0f).x());
 
-    const bool wantCinematic = !m_reducedMotion
+    const bool computerRoll = m_vsComputer && roller != m_humanSide;
+    const bool wantCinematic = !m_reducedMotion && !computerRoll
         && (m_diceCameraMode == DiceCamEveryRoll
             || (m_diceCameraMode == DiceCamFirstRoll && m_rollsInMatch == 1));
 
@@ -820,10 +848,10 @@ void MatchController::previewOrigin(int fromStep, int pieceId)
     if (!canSelect() || !m_pos.current_roll)
         return;
 
-    // Clicking the already-selected piece confirms the move immediately!
+    // Clicking the already-selected piece cancels the selection instead of confirming.
     if (m_selectedFrom == fromStep && m_previewTo >= 1
         && (pieceId < 0 || pieceId == m_selectedPieceId)) {
-        confirmSelectedMove();
+        clearSelection();
         return;
     }
 
@@ -1001,7 +1029,7 @@ void MatchController::cycleSelection(int delta)
     }
     const int n = static_cast<int>(moves.size());
     const int next = (cur < 0) ? 0 : ((cur + delta) % n + n) % n;
-    m_selectedFrom = -1; // Prevent toggle-confirm when cycling onto sole move.
+    m_selectedFrom = -1; // Keep a sole legal move selected instead of toggling it off.
     selectOrigin(moves[static_cast<std::size_t>(next)].from);
 }
 
@@ -1027,7 +1055,7 @@ void MatchController::requestHint()
     m_hintMessage = QString::fromStdString(exp.summary);
     if (exp.recommended) {
         m_hintedFrom = exp.recommended->from;
-        m_selectedFrom = -1; // Preview without confirming.
+        m_selectedFrom = -1; // Keep the recommended move selected instead of toggling it off.
         selectOrigin(exp.recommended->from);
     }
     emit messageChanged();
@@ -1338,7 +1366,62 @@ QString MatchController::sideName(ur::Side side) const
 void MatchController::setSaveDirectory(const QString &dir)
 {
     m_saveDirectoryOverride = dir;
+    loadSettings();
+    emit settingsChanged();
     checkSavedMatchExists();
+}
+
+void MatchController::loadSettings()
+{
+    if (qEnvironmentVariableIsSet("UR_NO_SETTINGS"))
+        return;
+    std::unique_ptr<QSettings> store = m_saveDirectoryOverride.isEmpty()
+        ? std::make_unique<QSettings>()
+        : std::make_unique<QSettings>(m_saveDirectoryOverride + QStringLiteral("/settings.ini"),
+                                      QSettings::IniFormat);
+
+    m_difficulty = static_cast<ur::ai::Difficulty>(
+        std::clamp(store->value(QStringLiteral("difficulty"),
+                                static_cast<int>(ur::ai::Difficulty::Apprentice)).toInt(), 0, 3));
+    m_diceCameraMode = std::clamp(store->value(QStringLiteral("diceCameraMode"),
+                                               static_cast<int>(DiceCamEveryRoll)).toInt(), 0, 2);
+    m_environmentSetting = std::clamp(store->value(QStringLiteral("environmentSetting"),
+                                                   static_cast<int>(EnvCourtyardUr)).toInt(), 0, 4);
+    m_graphicsQuality = std::clamp(store->value(QStringLiteral("graphicsQuality"), 1).toInt(), 0, 2);
+    m_weatheredBoard = store->value(QStringLiteral("weatheredBoard"), true).toBool();
+    m_reducedMotion = store->value(QStringLiteral("reducedMotion"), false).toBool();
+    m_sound.setMuted(store->value(QStringLiteral("soundMuted"), false).toBool());
+    m_sound.setMusicVolume(
+        std::clamp(store->value(QStringLiteral("musicVolume"), 0.45f).toFloat(), 0.0f, 1.0f));
+    m_sound.setEffectsVolume(
+        std::clamp(store->value(QStringLiteral("effectsVolume"), 0.82f).toFloat(), 0.0f, 1.0f));
+    m_flipBoardTwoPlayer = store->value(QStringLiteral("flipBoardTwoPlayer"), true).toBool();
+    m_showRouteHints = store->value(QStringLiteral("showRouteHints"), true).toBool();
+    m_fastMoves = store->value(QStringLiteral("fastMoves"), false).toBool();
+}
+
+void MatchController::saveSettings() const
+{
+    if (qEnvironmentVariableIsSet("UR_NO_SETTINGS"))
+        return;
+    std::unique_ptr<QSettings> store = m_saveDirectoryOverride.isEmpty()
+        ? std::make_unique<QSettings>()
+        : std::make_unique<QSettings>(m_saveDirectoryOverride + QStringLiteral("/settings.ini"),
+                                      QSettings::IniFormat);
+
+    store->setValue(QStringLiteral("difficulty"), static_cast<int>(m_difficulty));
+    store->setValue(QStringLiteral("diceCameraMode"), m_diceCameraMode);
+    store->setValue(QStringLiteral("environmentSetting"), m_environmentSetting);
+    store->setValue(QStringLiteral("graphicsQuality"), m_graphicsQuality);
+    store->setValue(QStringLiteral("weatheredBoard"), m_weatheredBoard);
+    store->setValue(QStringLiteral("reducedMotion"), m_reducedMotion);
+    store->setValue(QStringLiteral("soundMuted"), m_sound.muted());
+    store->setValue(QStringLiteral("musicVolume"), m_sound.musicVolume());
+    store->setValue(QStringLiteral("effectsVolume"), m_sound.effectsVolume());
+    store->setValue(QStringLiteral("flipBoardTwoPlayer"), m_flipBoardTwoPlayer);
+    store->setValue(QStringLiteral("showRouteHints"), m_showRouteHints);
+    store->setValue(QStringLiteral("fastMoves"), m_fastMoves);
+    store->sync();
 }
 
 QString MatchController::saveFilePath() const

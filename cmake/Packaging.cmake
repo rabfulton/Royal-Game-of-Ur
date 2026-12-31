@@ -36,12 +36,14 @@ set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_RELEASE "1")
 set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
-set(CPACK_RPM_PACKAGE_LICENSE "MIT")
+set(CPACK_RPM_PACKAGE_LICENSE "MIT AND GPL-3.0-only")
 set(CPACK_RPM_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}")
 set(CPACK_RPM_PACKAGE_GROUP "Amusements/Games")
 set(CPACK_RPM_PACKAGE_AUTOREQPROV ON)
 set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtdeclarative, qt6-qtquick3d, qt6-qtmultimedia")
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION "/usr/share/licenses")
 set(CPACK_RPM_USER_FILELIST
-  "%license /usr/share/licenses/royal-game-of-ur/LICENSE")
+  "%license /usr/share/licenses/royal-game-of-ur/LICENSE"
+  "%license /usr/share/licenses/royal-game-of-ur/THIRD_PARTY_LICENSES.md"
+  "%license /usr/share/licenses/royal-game-of-ur/GPL-3.0-only.txt")
 include(CPack)

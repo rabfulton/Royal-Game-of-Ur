@@ -78,8 +78,8 @@ class Model:
         axis = size.index(max(size))
         for face in bm.faces:
             points = [v.co for v in face.verts]
-            # Grain follows the long axis of each beam.
-            uv = [(p[axis] / 590, 0.5 + (sum(p) - p[axis]) / 850) for p in points]
+            # Grain follows the long axis of each beam, centred inside one plank band.
+            uv = [(p[axis] / 440, 0.375 + (sum(p) - p[axis]) / 900) for p in points]
             self.face([verts[v.index] for v in face.verts], material, uv=uv)
         bm.free()
 
@@ -212,9 +212,11 @@ def table():
                     uv = []
                     for idx in face:
                         px, py, pz = model.vertices[idx]
-                        # Stay within one stripe of the original five-board wood atlas.
+                        # Map each of the four modelled planks onto its own full band in the 4-plank wood atlas.
                         v = (py - edges[k]) / (edges[k + 1] - edges[k])
-                        uv.append((px / 655 + offset, 1 - (k + 0.14 + 0.72 * v + pz / 400) / 5))
+                        lip_wrap = (pz / 900) if v > 0.5 else (-pz / 900)
+                        band_v = max(0.01, min(0.99, 0.04 + 0.92 * v + lip_wrap))
+                        uv.append((px / 440 + offset, 1 - (k + band_v) / 4))
                     model.face(face, "Cedar", smooth=j not in (0, 7), uv=uv)
             if i in (0, 216):
                 cut_end(current, -1 if i == 0 else 1, k)

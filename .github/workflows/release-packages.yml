@@ -141,7 +141,7 @@ jobs:
           }
           Expand-Archive -Path $zips[0].FullName -DestinationPath .\package -Force
           $root = Join-Path .\package $zips[0].BaseName
-          foreach ($asset in @('bin\royal-game-of-ur.exe', 'bin\qt.conf', 'LICENSE', 'README.md')) {
+          foreach ($asset in @('bin\royal-game-of-ur.exe', 'bin\qt.conf', 'LICENSE', 'THIRD_PARTY_LICENSES.md', 'LICENSES\GPL-3.0-only.txt', 'README.md')) {
             if (-not (Test-Path (Join-Path $root $asset))) {
               throw "Missing Windows package file: $asset"
             }

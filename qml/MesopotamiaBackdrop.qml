@@ -9,44 +9,62 @@ Node {
 
     required property var preset
     required property bool reducedMotion
+    property bool highRelief: true
 
     readonly property bool isCourtyard: preset.panorama === "courtyard"
     readonly property bool isDusk: preset.panorama === "dusk"
     readonly property bool isLamplit: preset.panorama === "lamplit"
     readonly property bool isMuseum: !preset.panorama
 
+    Texture {
+        id: tableAlbedoTex
+        source: "qrc:/textures/Table_albedo.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+    Texture {
+        id: tableNormalTex
+        source: "qrc:/textures/Table_normal.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+    Texture {
+        id: tableRoughnessTex
+        source: "qrc:/textures/Table_roughness.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+    Texture {
+        id: tableHeightTex
+        source: "qrc:/textures/Table_height.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+
     PrincipledMaterial {
         id: matWeatheredTable
         baseColor: envRoot.preset.tableTint
-        baseColorMap: Texture {
-            source: "qrc:/textures/Table_albedo.png"
-            generateMipmaps: true
-            mipFilter: Texture.Linear
-        }
-        normalMap: Texture {
-            source: "qrc:/textures/Table_normal.png"
-            generateMipmaps: true
-            mipFilter: Texture.Linear
-        }
+        baseColorMap: tableAlbedoTex
+        normalMap: tableNormalTex
         normalStrength: envRoot.preset.tableRelief
-        roughnessMap: Texture {
-            source: "qrc:/textures/Table_roughness.png"
-            generateMipmaps: true
-            mipFilter: Texture.Linear
-        }
+        roughnessMap: tableRoughnessTex
         roughness: 1.0
-        specularAmount: 0.28
+        heightMap: tableHeightTex
+        heightAmount: envRoot.highRelief ? 0.0022 : 0.0
+        minHeightMapSamples: 8
+        maxHeightMapSamples: 24
+        specularAmount: 0.34
     }
 
     PrincipledMaterial {
         id: matTimberFrame
         baseColor: "#bfa381"
-        baseColorMap: Texture {
-            source: "qrc:/textures/Table_albedo.png"
-            generateMipmaps: true
-            mipFilter: Texture.Linear
-        }
-        roughness: 0.80
+        baseColorMap: tableAlbedoTex
+        normalMap: tableNormalTex
+        normalStrength: envRoot.preset.tableRelief * 0.72
+        roughnessMap: tableRoughnessTex
+        roughness: 1.0
+        specularAmount: 0.28
     }
 
     component Surface: PrincipledMaterial {
