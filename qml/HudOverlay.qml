@@ -269,6 +269,13 @@ Item {
 
             ToggleRow {
                 width: parent.width
+                label: qsTr("Fast counter moves")
+                checked: hudRoot.match.fastMoves
+                onToggled: hudRoot.match.fastMoves = !hudRoot.match.fastMoves
+            }
+
+            ToggleRow {
+                width: parent.width
                 label: qsTr("Reduced motion (fixed camera)")
                 checked: hudRoot.match.reducedMotion
                 onToggled: hudRoot.match.reducedMotion = !hudRoot.match.reducedMotion
@@ -446,18 +453,23 @@ Item {
 
                 // Explain Move button (when human is choosing a move)
                 HudActionBtn {
-                    visible: hudRoot.match.humanTurn && hudRoot.match.phase === 2 && !hudRoot.match.isRolling
+                    visible: hudRoot.match.humanTurn && hudRoot.match.phase === 2
+                             && !hudRoot.match.isRolling && !hudRoot.match.moveAnimating
                     label: qsTr("Explain (H)")
                     primary: false
                     onClicked: hudRoot.match.requestHint()
                 }
 
-                // Skip dice camera/throw
                 HudActionBtn {
-                    visible: hudRoot.match.isRolling
+                    visible: hudRoot.match.isRolling || hudRoot.match.moveAnimating
                     label: qsTr("Skip (Space)")
                     primary: false
-                    onClicked: hudRoot.match.skipDiceAnimation()
+                    onClicked: {
+                        if (hudRoot.match.moveAnimating)
+                            hudRoot.match.skipMoveAnimation()
+                        else
+                            hudRoot.match.skipDiceAnimation()
+                    }
                 }
 
                 // Primary action: Cast Dice OR Confirm Selected Move

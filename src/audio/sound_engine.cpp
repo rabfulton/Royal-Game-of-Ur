@@ -316,15 +316,14 @@ void SoundEngine::playCounterSlide(float worldX)
     spawnVoice(v);
 }
 
-void SoundEngine::playCounterPlace(float worldX, bool isCapture, bool isRosette, bool isFinish)
+void SoundEngine::playCounterPlace(float worldX, bool isRosette, bool isFinish)
 {
     std::uniform_real_distribution<float> jitter(0.95f, 1.05f);
     const float j = jitter(m_rng);
 
-    // 1. Hollow inlaid wooden Ur box + polished shell counter landing knock.
+    // Hollow inlaid wooden Ur box + polished shell counter landing knock.
     ModalVoice place;
     computePan(worldX, place.pan_l, place.pan_r);
-    place.delay_samples = static_cast<int>(0.19f * kSampleRate);
     place.mode_count = 6;
     const float boxFreq = isFinish ? 142.0f : 210.0f;
     configureMode(place.modes[0], boxFreq * j, 0.068f, 0.30f);
@@ -339,42 +338,10 @@ void SoundEngine::playCounterPlace(float worldX, bool isCapture, bool isRosette,
     place.remaining_samples = static_cast<int>(0.11f * kSampleRate);
     spawnVoice(place);
 
-    // 2. Capture: crisp stone knock + defeated counter landing back on the wooden reserve tray.
-    if (isCapture) {
-        ModalVoice knock;
-        computePan(worldX, knock.pan_l, knock.pan_r);
-        knock.delay_samples = static_cast<int>(0.17f * kSampleRate);
-        knock.mode_count = 4;
-        configureMode(knock.modes[0], 2450.0f * j, 0.011f, 0.30f);
-        configureMode(knock.modes[1], 3920.0f * j, 0.0075f, 0.24f);
-        configureMode(knock.modes[2], 5740.0f * j, 0.0050f, 0.16f);
-        configureMode(knock.modes[3], 280.0f * j, 0.040f, 0.20f);
-        knock.noise_amp = 0.42f;
-        knock.noise_decay = std::exp(-1.0f / (0.0020f * kSampleRate));
-        knock.noise_alpha = 0.55f;
-        knock.remaining_samples = static_cast<int>(0.08f * kSampleRate);
-        spawnVoice(knock);
-
-        ModalVoice retreat;
-        computePan(-110.0f, retreat.pan_l, retreat.pan_r);
-        retreat.delay_samples = static_cast<int>(0.36f * kSampleRate);
-        retreat.mode_count = 4;
-        configureMode(retreat.modes[0], 160.0f, 0.052f, 0.22f);
-        configureMode(retreat.modes[1], 380.0f, 0.032f, 0.14f);
-        configureMode(retreat.modes[2], 2050.0f, 0.009f, 0.14f);
-        configureMode(retreat.modes[3], 3520.0f, 0.006f, 0.09f);
-        retreat.noise_amp = 0.24f;
-        retreat.noise_decay = std::exp(-1.0f / (0.0022f * kSampleRate));
-        retreat.noise_alpha = 0.40f;
-        retreat.remaining_samples = static_cast<int>(0.09f * kSampleRate);
-        spawnVoice(retreat);
-    }
-
-    // 3. Rosette: understated ancient harmonic shimmer (warm natural fifth + octave overtone).
+    // Rosette: understated ancient harmonic shimmer (warm natural fifth + octave overtone).
     if (isRosette) {
         ModalVoice chime;
         computePan(worldX, chime.pan_l, chime.pan_r);
-        chime.delay_samples = static_cast<int>(0.21f * kSampleRate);
         chime.mode_count = 4;
         configureMode(chime.modes[0], 528.0f, 0.65f, 0.085f);
         configureMode(chime.modes[1], 792.0f, 0.52f, 0.060f);
@@ -383,6 +350,39 @@ void SoundEngine::playCounterPlace(float worldX, bool isCapture, bool isRosette,
         chime.remaining_samples = static_cast<int>(0.78f * kSampleRate);
         spawnVoice(chime);
     }
+}
+
+void SoundEngine::playCounterKnock(float worldX)
+{
+    const float j = std::uniform_real_distribution<float>(0.95f, 1.05f)(m_rng);
+    ModalVoice knock;
+    computePan(worldX, knock.pan_l, knock.pan_r);
+    knock.mode_count = 4;
+    configureMode(knock.modes[0], 2450.0f * j, 0.011f, 0.30f);
+    configureMode(knock.modes[1], 3920.0f * j, 0.0075f, 0.24f);
+    configureMode(knock.modes[2], 5740.0f * j, 0.0050f, 0.16f);
+    configureMode(knock.modes[3], 280.0f * j, 0.040f, 0.20f);
+    knock.noise_amp = 0.42f;
+    knock.noise_decay = std::exp(-1.0f / (0.0020f * kSampleRate));
+    knock.noise_alpha = 0.55f;
+    knock.remaining_samples = static_cast<int>(0.08f * kSampleRate);
+    spawnVoice(knock);
+}
+
+void SoundEngine::playCounterReturn(float worldX)
+{
+    ModalVoice retreat;
+    computePan(worldX, retreat.pan_l, retreat.pan_r);
+    retreat.mode_count = 4;
+    configureMode(retreat.modes[0], 160.0f, 0.052f, 0.22f);
+    configureMode(retreat.modes[1], 380.0f, 0.032f, 0.14f);
+    configureMode(retreat.modes[2], 2050.0f, 0.009f, 0.14f);
+    configureMode(retreat.modes[3], 3520.0f, 0.006f, 0.09f);
+    retreat.noise_amp = 0.24f;
+    retreat.noise_decay = std::exp(-1.0f / (0.0022f * kSampleRate));
+    retreat.noise_alpha = 0.40f;
+    retreat.remaining_samples = static_cast<int>(0.09f * kSampleRate);
+    spawnVoice(retreat);
 }
 
 void SoundEngine::playBlocked(float worldX)

@@ -93,10 +93,13 @@ Window {
                 boardScene.skipOpening()
             }
 
-            if (controller.isRolling) {
+            if (controller.isRolling || controller.moveAnimating) {
                 if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter || event.key === Qt.Key_Escape) {
-                    controller.skipDiceAnimation()
+                    if (controller.moveAnimating)
+                        controller.skipMoveAnimation()
+                    else
+                        controller.skipDiceAnimation()
                     event.accepted = true
                 }
                 return

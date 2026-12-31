@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ai.h"
+#include "counter_motion.h"
 #include "dice_physics.h"
 #include "replay.h"
 #include "rules.h"
@@ -29,6 +30,9 @@ public:
         XRole,
         YRole,
         ZRole,
+        RotationRole,
+        ScaleRole,
+        GroundRole,
         SelectableRole,
         SelectedRole,
         HintedRole,
@@ -41,9 +45,8 @@ public:
         ur::Side side{ur::Side::lower};
         int slot{0}; // 0..6 stable tray slot
         int step{0}; // 0 = reserve, 1..14 = route, 15 = home
-        float x{0.0f};
-        float y{0.0f};
-        float z{0.0f};
+        int finishIndex{0};
+        ur::presentation::CounterPose pose;
         bool selectable{false};
         bool selected{false};
         bool hinted{false};
@@ -58,6 +61,7 @@ public:
     std::array<Item, 14> &items() { return m_items; }
     const std::array<Item, 14> &items() const { return m_items; }
     void notifyAllChanged();
+    void setPose(int id, const ur::presentation::CounterPose &pose);
 
 private:
     std::array<Item, 14> m_items{};
@@ -71,6 +75,10 @@ class MatchController : public QObject
     Q_PROPERTY(QAbstractListModel *counters READ counters CONSTANT)
     Q_PROPERTY(QVariantList boardSquares READ boardSquares CONSTANT)
     Q_PROPERTY(QVariantList dicePoses READ dicePoses NOTIFY dicePosesChanged)
+    Q_PROPERTY(bool moveAnimating READ moveAnimating NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList lastMovePath READ lastMovePath NOTIFY stateChanged)
+    Q_PROPERTY(QVector3D captureOffset READ captureOffset NOTIFY captureOffsetChanged)
+    Q_PROPERTY(bool fastMoves READ fastMoves WRITE setFastMoves NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList previewPath READ previewPath NOTIFY selectionChanged)
 
     Q_PROPERTY(bool inTitleScreen READ inTitleScreen NOTIFY stateChanged)
@@ -147,6 +155,11 @@ public:
     QAbstractListModel *counters() { return &m_counters; }
     QVariantList boardSquares() const { return m_boardSquares; }
     QVariantList dicePoses() const { return m_dicePoses; }
+    bool moveAnimating() const { return m_pendingMove.has_value(); }
+    QVariantList lastMovePath() const { return m_lastMovePath; }
+    QVector3D captureOffset() const { return m_captureOffset; }
+    bool fastMoves() const { return m_fastMoves; }
+    void setFastMoves(bool enabled);
     QVariantList previewPath() const { return m_previewPath; }
 
     bool inTitleScreen() const { return m_inTitleScreen; }
@@ -221,6 +234,8 @@ public:
 
     // Player actions
     Q_INVOKABLE void updateUserCameraAnchor(const QVector3D &pos, const QVector3D &target, float fov);
+    Q_INVOKABLE void stepMoveFrame(float dtSeconds);
+    Q_INVOKABLE void skipMoveAnimation();
     Q_INVOKABLE void stepDiceFrame(float dtSeconds);
     Q_INVOKABLE void rollDice();
     Q_INVOKABLE void skipDiceAnimation();
@@ -246,6 +261,7 @@ signals:
     void savedMatchChanged();
     void settingsChanged();
     void rollingChanged();
+    void captureOffsetChanged();
     void dicePosesChanged();
     void selectionChanged();
     void messageChanged();
@@ -258,6 +274,11 @@ private:
     void refreshCounterSelectability();
     void updateDicePoses(float physicsT, float shotS);
     void finishRollAnimation();
+    bool canSelect() const;
+    int findCounter(ur::Side side, int step) const;
+    void previewOrigin(int fromStep, int pieceId);
+    void resetMove();
+    void finishMove();
     void commitMove(const ur::Move &move);
     void scheduleAiIfNeeded();
     void runAiMoveSearch();
@@ -312,6 +333,20 @@ private:
     bool m_flipBoardTwoPlayer{false};
     bool m_showRouteHints{true};
 
+    struct PendingMove {
+        ur::Move move;
+        ur::Position next;
+        int pieceId;
+        int victimId;
+        ur::presentation::CounterMotion track;
+        float rate;
+        float elapsedMs{0};
+    };
+    std::optional<PendingMove> m_pendingMove;
+    QVariantList m_lastMovePath;
+    QVector3D m_captureOffset;
+    bool m_fastMoves{false};
+    int m_selectedPieceId{-1};
     int m_selectedFrom{-1};
     int m_previewTo{-1};
     int m_hintedFrom{-1};

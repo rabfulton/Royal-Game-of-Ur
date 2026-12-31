@@ -236,4 +236,4 @@ Milestones 2–5 are cheap and give the most visible improvement. Do them first.
 - **Integrated GPUs:** SSAO, DoF and soft shadows together may be expensive. Quality tiers must arrive before or with Phase 1 in practice.
 - **Historical accuracy:** new props and architecture must be checked against sources and recorded in [docs/models.md](docs/models.md), with surviving features, inferences and artistic choices kept separate.
 - **Controller coupling:** the move animation must gate game flow (AI turns, the next roll). Decide whether the controller waits on a QML "animation finished" signal or owns the timing itself. Owning it in C++ is simpler to test in [controller_test.cpp](tests/controller_test.cpp).
-- **Open question:** should drag-to-move and the opening sequence be part of this effort or a separate interaction pass?
+- **Open question:** should drag-to-move and the opening sequence be part of this effort or a separate interaction pass? I am not convinced about the opening sequence idea or drag to move. The opening sequence is fluff in my mind, just go straigth to the attract mode/menu, hopefully in milliseconds!

@@ -181,12 +181,14 @@ Item {
         return Qt.vector3d(x, y, z)
     }
 
-    // This is the only clock driving the dice and their camera.
+    // One frame clock drives the dice, counter tracks, and title shots.
     FrameAnimation {
-        running: sceneRoot.match.isRolling || sceneRoot.titleReelActive
+        running: sceneRoot.match.isRolling || sceneRoot.match.moveAnimating || sceneRoot.titleReelActive
         onTriggered: {
             if (sceneRoot.match.isRolling)
                 sceneRoot.match.stepDiceFrame(frameTime)
+            else if (sceneRoot.match.moveAnimating)
+                sceneRoot.match.stepMoveFrame(frameTime)
             if (sceneRoot.titleReelActive)
                 sceneRoot.titleReelTime += Math.min(frameTime, 0.05)
         }
@@ -304,10 +306,10 @@ Item {
             fieldOfView: sceneRoot.finalCamFov
             clipNear: 10
             clipFar: 4000
-            position: sceneRoot.finalCamPos
+            position: sceneRoot.finalCamPos.plus(sceneRoot.match.captureOffset)
 
             function syncLook() {
-                lookAt(sceneRoot.finalCamTarget)
+                lookAt(sceneRoot.finalCamTarget.plus(sceneRoot.match.captureOffset))
             }
             Component.onCompleted: syncLook()
             onPositionChanged: syncLook()
@@ -483,6 +485,36 @@ Item {
             materials: [matTimber, matBitumen, matShell, matLapis, matRed, matInk]
         }
 
+        // Keep the light in the scene. Changing the shader's light set on contact can
+        // invalidate Qt Quick 3D's depth pass while it is rendering the board.
+        SpotLight {
+            id: glint
+            property vector3d centre
+            property real progress: 0
+            position: Qt.vector3d(centre.x + 28 * (progress - 0.5), centre.y + 38, centre.z)
+            eulerRotation.x: -90
+            color: "#ffdfa4"
+            coneAngle: 24
+            innerConeAngle: 10
+            brightness: sweep.running && !sceneRoot.match.reducedMotion && !sceneRoot.match.inTitleScreen
+                        ? 1.6 * Math.sin(Math.PI * progress) : 0
+
+            NumberAnimation on progress {
+                id: sweep
+                running: false
+                from: 0; to: 1; duration: 330
+            }
+            Connections {
+                target: sceneRoot.match
+                function onRosettePulseChanged() {
+                    const path = sceneRoot.match.lastMovePath
+                    const at = path[path.length - 1]
+                    glint.centre = Qt.vector3d(at.x, at.y, at.z)
+                    sweep.restart()
+                }
+            }
+        }
+
         // Invisible pick pads on all 20 plaques so players can click any square directly.
         Repeater3D {
             model: sceneRoot.match.boardSquares
@@ -560,54 +592,22 @@ Item {
                 required property bool selected
                 required property bool hinted
 
-                property real animX: posX
-                property real animY: posY
-                property real animZ: posZ
-                property real hopLift: 0.0
+                required property vector3d poseRotation
+                required property real poseScaleY
+                required property real groundY
+                readonly property real hopLift: Math.max(0, posY - groundY)
 
-                x: animX
-                y: animY + hopLift
-                z: animZ
+                position: Qt.vector3d(posX, posY, posZ)
 
-                Behavior on animX {
-                    enabled: !sceneRoot.match.reducedMotion
-                    NumberAnimation { duration: 380; easing.type: Easing.InOutCubic }
-                }
-                Behavior on animZ {
-                    enabled: !sceneRoot.match.reducedMotion
-                    NumberAnimation { duration: 380; easing.type: Easing.InOutCubic }
-                }
-                Behavior on animY {
-                    enabled: !sceneRoot.match.reducedMotion
-                    NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-                }
-
-                onStepChanged: {
-                    if (!sceneRoot.match.reducedMotion)
-                        hopAnim.restart()
-                }
-                SequentialAnimation {
-                    id: hopAnim
-                    NumberAnimation {
-                        target: pieceNode; property: "hopLift"
-                        from: 0.0; to: 18.0; duration: 190; easing.type: Easing.OutQuad
-                    }
-                    NumberAnimation {
-                        target: pieceNode; property: "hopLift"
-                        from: 18.0; to: 0.0; duration: 190; easing.type: Easing.InQuad
-                    }
-                }
-
-                // Soft ambient-occlusion contact shadow right beneath the bevelled counter rim
-                // (stays grounded on the board/table and softly diffuses when the counter hops!).
+                // Keep the shadow flat and on the supporting surface as the disc tilts.
                 Model {
                     source: "#Rectangle"
-                    position: Qt.vector3d(2.0, -pieceNode.hopLift - (pieceNode.selected ? 3.0 : 0.0) + 0.22, 2.2)
+                    position: Qt.vector3d(2.0, -pieceNode.hopLift + 0.22, 2.2)
                     eulerRotation.x: -90
                     scale: Qt.vector3d(0.32 + pieceNode.hopLift * 0.006,
                                        0.32 + pieceNode.hopLift * 0.006,
                                        1.0)
-                    opacity: Math.max(0.15, (sceneRoot.lowQuality ? 0.92 : 0.48) - pieceNode.hopLift * 0.024)
+                    opacity: Math.max(0, 1 - pieceNode.hopLift / 18) * (sceneRoot.lowQuality ? 0.92 : 0.48)
                     castsShadows: false
                     receivesShadows: false
                     materials: [matContactShadow]
@@ -631,6 +631,8 @@ Item {
                 Model {
                     objectName: "counter:" + pieceNode.pieceId
                     geometry: counterGeo
+                    eulerRotation: pieceNode.poseRotation
+                    scale: Qt.vector3d(1, pieceNode.poseScaleY, 1)
                     pickable: true
                     castsShadows: true
                     receivesShadows: false
@@ -810,6 +812,10 @@ Item {
                 return
             }
 
+            if (sceneRoot.match.moveAnimating) {
+                sceneRoot.match.skipMoveAnimation()
+                return
+            }
             if (sceneRoot.match.inTitleScreen)
                 return
 

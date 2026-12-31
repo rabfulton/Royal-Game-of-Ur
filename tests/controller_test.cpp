@@ -2,8 +2,10 @@
 #include "match_controller.h"
 
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <cmath>
 #include <iostream>
 
@@ -133,6 +135,8 @@ void test_controller_skip_and_save_resume()
     check(ctrl.selectedFrom() >= 0 && ctrl.previewTo() >= 1, "Hint selects and previews legal move");
     ctrl.confirmSelectedMove();
 
+    check(ctrl.moveAnimating(), "Move waits for the frame driver");
+    ctrl.skipMoveAnimation();
     const int expectedPhase = ctrl.phase();
     const int expectedSide = ctrl.activeSide();
     const int expectedLowerRes = ctrl.lowerReserve();
@@ -150,6 +154,189 @@ void test_controller_skip_and_save_resume()
     check(resumed.lowerReserve() == expectedLowerRes, "Resumed lower reserve matches");
     check(resumed.upperReserve() == expectedUpperRes, "Resumed upper reserve matches");
     check(resumed.turnNumber() == expectedTurn, "Resumed turn number matches");
+}
+
+void saveScenario(const QTemporaryDir &dir, const ur::MatchRecord &record)
+{
+    QFile file(dir.filePath("autosave.json"));
+    check(file.open(QIODevice::WriteOnly), "Open scenario save");
+    const auto json = ur::serialize_match_json(record);
+    check(file.write(json.data(), json.size()) == static_cast<qint64>(json.size()), "Save scenario");
+}
+
+ur::RecordedAction roll(int total)
+{
+    return ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern((1 << total) - 1));
+}
+
+QVector3D position(MatchController &ctrl, int id)
+{
+    const auto index = ctrl.counters()->index(id, 0);
+    return {index.data(CounterModel::XRole).toFloat(), index.data(CounterModel::YRole).toFloat(),
+            index.data(CounterModel::ZRole).toFloat()};
+}
+
+void test_counter_motion()
+{
+    using ur::presentation::CounterMotion;
+    const QVector3D start(-128.75f, 24, 34), corner(-128.75f, 24, 0), end(-93.25f, 24, 0);
+    const CounterMotion hop({{start}, {corner}, {end}}, 0, {}, false);
+    check(hop.mover(0).position == start, "Motion starts at the origin");
+    check(hop.mover(130).rotation.length() > 2 && hop.mover(130).position.y() > 30,
+          "Counter lifts and tilts in flight");
+    check(hop.mover(185).position == corner, "The counter touches down at the corner");
+    check(hop.mover(240).position.z() == 0, "Turn follows the shared row");
+    check(hop.mover(hop.arrivalMs() + 30).scaleY < 0.9f, "Landing compresses the counter");
+    const auto final = hop.mover(hop.durationMs());
+    check(final.position == end && final.rotation.isNull() && final.scaleY == 1,
+          "Counter settles flat at the destination");
+
+    for (bool fast : {false, true}) {
+        const CounterMotion over({{start}, {corner, true}, {end}}, 0, {}, fast);
+        for (int ms = 0; ms <= over.durationMs(); ++ms) {
+            const auto p = over.mover(ms).position;
+            check(p.x() == start.x() || p.z() == end.z(), "Neither speed cuts across the corner");
+            if (std::hypot(p.x() - corner.x(), p.z() - corner.z()) < 21.4f)
+                check(p.y() > 28.84f, "Clear a counter occupying the intermediate square");
+        }
+    }
+}
+
+void test_route_and_input()
+{
+    QTemporaryDir dir;
+    ur::MatchRecord rec;
+    rec.skip_opening_roll_off = true;
+    rec.actions = {roll(4)};
+    saveScenario(dir, rec);
+    MatchController ctrl;
+    ctrl.setSaveDirectory(dir.path());
+    ctrl.resumeSavedMatch();
+    const auto stationary = position(ctrl, 0);
+    ctrl.selectCounterById(1);
+    ctrl.selectCounterById(4);
+    check(!ctrl.moveAnimating() && position(ctrl, 1).y() == 0 && position(ctrl, 4).y() > 0,
+          "Changing reserve choice lifts only the chosen piece");
+    ctrl.confirmSelectedMove();
+    const auto path = ctrl.lastMovePath();
+    check(path.size() == 4, "Entry exposes four route centres");
+    for (int i = 0; i < path.size(); ++i) {
+        const auto point = path[i].toMap();
+        const auto square = ctrl.squareWorldPos(3 - i, 2);
+        check(point["pieceId"].toInt() == 4 && point["step"].toInt() == i + 1
+              && point["x"].toFloat() == square.x() && point["z"].toFloat() == square.z(),
+              "The selected reserve piece follows its own lane");
+    }
+    ctrl.rollDice();
+    ctrl.selectOrigin(0);
+    ctrl.confirmSelectedMove();
+    ctrl.requestHint();
+    check(ctrl.moveAnimating() && !ctrl.isRolling() && !ctrl.canRoll() && ctrl.selectedFrom() == -1,
+          "No roll, selection or second move during travel");
+    ctrl.stepMoveFrame(0.245f);
+    check(position(ctrl, 4) == ctrl.squareWorldPos(3, 2) && position(ctrl, 0) == stationary,
+          "Entry visits square one while unchosen counters stay in their slots");
+    check(ctrl.rosettePulseStep() == -1, "No premature shimmer");
+    ctrl.stepMoveFrame(0.35f);
+    check(ctrl.rosettePulseStep() == 4 && !ctrl.canRoll(), "Rosette responds during settle");
+    ctrl.stepMoveFrame(0.05f);
+    check(!ctrl.moveAnimating() && ctrl.canRoll() && ctrl.activeSide() == 1 && ctrl.lowerReserve() == 6,
+          "Four-square entry finishes in under 650 ms and awards the bonus roll");
+
+    rec.actions.push_back(ur::RecordedAction::make_move(0, 4));
+    rec.actions.push_back(roll(4));
+    saveScenario(dir, rec);
+    ctrl.resumeSavedMatch();
+    ctrl.selectOrigin(4);
+    ctrl.confirmSelectedMove();
+    ctrl.stepMoveFrame(0.185f);
+    check(position(ctrl, 6) == ctrl.squareWorldPos(0, 1), "Resumed counter turns onto square five");
+    ctrl.setReducedMotion(true);
+    check(!ctrl.moveAnimating() && position(ctrl, 6) == ctrl.squareWorldPos(3, 1),
+          "Enabling reduced motion completes an in-flight move");
+    saveScenario(dir, rec);
+    ctrl.resumeSavedMatch();
+    ctrl.selectOrigin(4);
+    ctrl.confirmSelectedMove();
+    check(!ctrl.moveAnimating() && ctrl.canRoll() && ctrl.captureOffset().isNull(),
+          "Reduced motion resolves a move immediately");
+    ctrl.setReducedMotion(false);
+    ctrl.setFastMoves(true);
+    saveScenario(dir, rec);
+    ctrl.resumeSavedMatch();
+    ctrl.selectOrigin(4);
+    ctrl.confirmSelectedMove();
+    ctrl.stepMoveFrame(0.34f);
+    check(!ctrl.moveAnimating() && ctrl.canRoll(), "Fast mode shortens route travel");
+
+    saveScenario(dir, rec);
+    ctrl.resumeSavedMatch();
+    ctrl.selectOrigin(4);
+    ctrl.confirmSelectedMove();
+    ctrl.startTwoPlayers();
+    ctrl.stepMoveFrame(2);
+    check(!ctrl.moveAnimating() && ctrl.lastMovePath().isEmpty() && ctrl.lowerReserve() == 7,
+          "Restart discards the old track");
+}
+
+void test_ai_move_handoff()
+{
+    QTemporaryDir dir;
+    ur::MatchRecord rec;
+    rec.mode = "vs_computer";
+    rec.skip_opening_roll_off = true;
+    rec.first_roller = ur::Side::upper;
+    rec.actions = {roll(4)};
+    saveScenario(dir, rec);
+    MatchController ctrl;
+    ctrl.setSaveDirectory(dir.path());
+    QEventLoop wait;
+    QObject::connect(&ctrl, &MatchController::stateChanged, &wait, [&] {
+        if (ctrl.moveAnimating() || ctrl.isRolling())
+            wait.quit();
+    });
+    QTimer::singleShot(3000, &wait, &QEventLoop::quit);
+    ctrl.resumeSavedMatch();
+    wait.exec();
+    check(ctrl.moveAnimating() && !ctrl.humanTurn(), "AI starts its own counter track");
+    // Hold the frame clock past the normal delay for the next AI roll.
+    QTimer::singleShot(650, &wait, &QEventLoop::quit);
+    wait.exec();
+    check(ctrl.moveAnimating() && !ctrl.isRolling(), "Bonus roll waits for the AI counter");
+    ctrl.stepMoveFrame(0.55f);
+    check(!ctrl.moveAnimating() && ctrl.upperReserve() == 6, "AI move uses the shorter timing");
+    QTimer::singleShot(1500, &wait, &QEventLoop::quit);
+    wait.exec();
+    check(ctrl.isRolling(), "Computer takes its bonus roll after landing");
+    ctrl.returnToTitle();
+}
+
+void test_bearing_off()
+{
+    QTemporaryDir dir;
+    ur::MatchRecord rec;
+    rec.skip_opening_roll_off = true;
+    const auto move = ur::RecordedAction::make_move;
+    for (int i = 0; i < 6; ++i) {
+        rec.actions.insert(rec.actions.end(), {roll(4), move(0, 4), roll(4), move(4, 8),
+                           roll(4), move(8, 12), roll(0), roll(3), move(12, 15), roll(0)});
+    }
+    rec.actions.insert(rec.actions.end(), {roll(4), move(0, 4), roll(4), move(4, 8),
+                       roll(4), move(8, 12), roll(0), roll(3)});
+    saveScenario(dir, rec);
+    MatchController ctrl;
+    ctrl.setSaveDirectory(dir.path());
+    ctrl.resumeSavedMatch();
+    check(ctrl.lowerFinished() == 6, "Resumed with six counters home");
+    ctrl.selectOrigin(12);
+    ctrl.confirmSelectedMove();
+    ctrl.stepMoveFrame(0.295f);
+    check(ctrl.winnerSide() < 0 && position(ctrl, 0) == ctrl.squareWorldPos(6, 2),
+          "Last piece crosses the exit rosette before victory");
+    ctrl.stepMoveFrame(0.3f);
+    check(ctrl.winnerSide() == 1 && ctrl.lowerFinished() == 7 && !ctrl.hasSavedMatch(),
+          "Victory appears after the final counter lands");
+    check(position(ctrl, 0) == QVector3D(93.25f, 9.7f, 103), "Final counter tops the first stack");
 }
 
 void test_capture_clicking_opponent_counter()
@@ -177,13 +364,7 @@ void test_capture_clicking_opponent_counter()
         ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(3)),  // Lower rolls 2 -> 5 can capture 7!
     };
 
-    const QString savePath = tempDir.path() + QStringLiteral("/autosave.json");
-    {
-        QFile f(savePath);
-        check(f.open(QIODevice::WriteOnly), "Opened capture test save file");
-        const std::string json = ur::serialize_match_json(rec);
-        f.write(json.data(), static_cast<qint64>(json.size()));
-    }
+    saveScenario(tempDir, rec);
 
     MatchController ctrl;
     ctrl.setSaveDirectory(tempDir.path());
@@ -213,7 +394,35 @@ void test_capture_clicking_opponent_counter()
 
     // 2) Click opponent's counter directly -> MUST confirm the capture and send Upper back to reserve!
     ctrl.selectCounterById(upperId);
-    check(ctrl.upperReserve() == 7, "Clicking opponent counter confirmed capture and returned it to reserve");
+    const auto target = ctrl.squareWorldPos(2, 1);
+    ctrl.stepMoveFrame(0.32f);
+    check(ctrl.moveAnimating() && ctrl.upperReserve() == 6 && ctrl.activeSide() == 1,
+          "Capture holds the turn until both counters settle");
+    check(position(ctrl, upperId) == target && std::abs(position(ctrl, lowerId).distanceToPoint(target) - 21.4f) < 0.01f,
+          "The rims meet and pause without overlap");
+    check(ctrl.captureOffset().length() > 0 && ctrl.captureOffset().length() <= 1.5f,
+          "Bounded camera impulse at contact");
+
+    MatchController resumed;
+    resumed.setSaveDirectory(tempDir.path());
+    resumed.resumeSavedMatch();
+    check(!resumed.moveAnimating() && resumed.upperReserve() == 7 && resumed.canRoll(),
+          "Mid-capture save contains exactly one completed move");
+    ctrl.stepMoveFrame(0.21f);
+    check(position(ctrl, lowerId) == target && position(ctrl, upperId).y() > 24 && !ctrl.canRoll(),
+          "Attacker settles while victim arcs to the reserve");
+    ctrl.stepMoveFrame(0.36f);
+    check(!ctrl.moveAnimating() && ctrl.captureOffset().isNull() && ctrl.upperReserve() == 7
+          && position(ctrl, upperId) == QVector3D(-77, 0, -126), "Victim returns to its stable tray slot");
+    saveScenario(tempDir, rec);
+    ctrl.resumeSavedMatch();
+    ctrl.selectOrigin(5);
+    ctrl.confirmSelectedMove();
+    ctrl.stepMoveFrame(0.32f);
+    ctrl.skipMoveAnimation();
+    ctrl.skipMoveAnimation();
+    check(ctrl.captureOffset().isNull() && ctrl.upperReserve() == 7 && ctrl.canRoll(),
+          "Skipping at impact clears the shake and completes the capture once");
     check(ctrl.phase() == static_cast<int>(ur::Phase::AwaitingRoll), "Turn advanced after capture");
 }
 
@@ -228,6 +437,10 @@ int main(int argc, char *argv[])
     test_dice_simulation_all_16_patterns();
     test_dice_frame_pacing();
     test_controller_skip_and_save_resume();
+    test_counter_motion();
+    test_route_and_input();
+    test_ai_move_handoff();
+    test_bearing_off();
     test_capture_clicking_opponent_counter();
 
     if (failures > 0) {

@@ -67,7 +67,9 @@ qt_add_qml_module(royal-game-of-ur
         src/audio/score.cpp
         src/audio/sound_engine.cpp
         src/audio/sound_engine.h
+        src/presentation/counter_motion.cpp
         src/presentation/dice_physics.cpp
+        src/presentation/counter_motion.h
         src/presentation/dice_physics.h
         src/presentation/match_controller.cpp
         src/presentation/match_controller.h
@@ -133,6 +135,7 @@ if(BUILD_TESTING)
         tests/controller_test.cpp
         src/audio/score.cpp
         src/audio/sound_engine.cpp
+        src/presentation/counter_motion.cpp
         src/presentation/dice_physics.cpp
         src/presentation/match_controller.cpp
     )

@@ -31,17 +31,6 @@ constexpr std::array<std::pair<float, float>, 7> kReserveOffsets = {{
     {-77.0f, 126.0f},
 }};
 
-// Finished staging pockets (7 counters beside each player's exit end).
-constexpr std::array<std::pair<float, float>, 7> kFinishedOffsets = {{
-    {86.0f, 103.0f},
-    {112.0f, 103.0f},
-    {138.0f, 103.0f},
-    {164.0f, 103.0f},
-    {99.0f, 126.0f},
-    {125.0f, 126.0f},
-    {151.0f, 126.0f},
-}};
-
 } // namespace
 
 // --- CounterModel ---
@@ -68,9 +57,12 @@ QVariant CounterModel::data(const QModelIndex &index, int role) const
     case PieceIdRole: return item.id;
     case SideRole: return static_cast<int>(ur::side_index(item.side));
     case StepRole: return item.step;
-    case XRole: return item.x;
-    case YRole: return item.y;
-    case ZRole: return item.z;
+    case XRole: return item.pose.position.x();
+    case YRole: return item.pose.position.y();
+    case ZRole: return item.pose.position.z();
+    case RotationRole: return item.pose.rotation;
+    case ScaleRole: return item.pose.scaleY;
+    case GroundRole: return item.pose.groundY;
     case SelectableRole: return item.selectable;
     case SelectedRole: return item.selected;
     case HintedRole: return item.hinted;
@@ -89,12 +81,21 @@ QHash<int, QByteArray> CounterModel::roleNames() const
         {XRole, "posX"},
         {YRole, "posY"},
         {ZRole, "posZ"},
+        {RotationRole, "poseRotation"},
+        {ScaleRole, "poseScaleY"},
+        {GroundRole, "groundY"},
         {SelectableRole, "selectable"},
         {SelectedRole, "selected"},
         {HintedRole, "hinted"},
         {InReserveRole, "inReserve"},
         {FinishedRole, "finished"},
     };
+}
+
+void CounterModel::setPose(int id, const ur::presentation::CounterPose &pose)
+{
+    m_items[static_cast<std::size_t>(id)].pose = pose;
+    emit dataChanged(index(id), index(id), {XRole, YRole, ZRole, RotationRole, ScaleRole, GroundRole});
 }
 
 void CounterModel::notifyAllChanged()
@@ -163,8 +164,8 @@ QVector3D MatchController::counterWorldPos(ur::Side side, int step, int slot) co
         return QVector3D(rx, 0.0f, rz * zSign);
     }
     if (step >= m_rules.exit_step()) {
-        const auto [fx, fz] = kFinishedOffsets[s];
-        return QVector3D(fx, 0.0f, fz * zSign);
+        // Three short stacks, filled in arrival order. The bevelled discs are 4.84 mm tall.
+        return QVector3D(93.25f + 26 * (s % 3), 4.85f * (s / 3), 103 * zSign);
     }
     const auto sq = ur::step_to_square(side, step);
     if (!sq)
@@ -195,13 +196,7 @@ void MatchController::syncCountersFromPosition()
             item.side = side;
             item.slot = slot;
             item.step = (slot < static_cast<int>(steps.size())) ? steps[static_cast<std::size_t>(slot)] : 0;
-            const QVector3D p = counterWorldPos(side, item.step, slot);
-            item.x = p.x();
-            item.y = p.y();
-            item.z = p.z();
-            item.selectable = false;
-            item.selected = false;
-            item.hinted = false;
+            item.finishIndex = std::max(0, slot - (7 - m_pos.finished[idx]));
         }
     }
     refreshCounterSelectability();
@@ -210,8 +205,7 @@ void MatchController::syncCountersFromPosition()
 void MatchController::refreshCounterSelectability()
 {
     auto &items = m_counters.items();
-    const bool allowSelect = !m_inTitleScreen && !m_isRolling && humanTurn()
-        && m_pos.phase == ur::Phase::AwaitingMove;
+    const bool allowSelect = canSelect();
 
     const auto moves = allowSelect ? ur::legal_moves(m_pos, m_rules) : std::vector<ur::Move>{};
     auto isLegalOrigin = [&](int fromStep) {
@@ -219,20 +213,19 @@ void MatchController::refreshCounterSelectability()
                            [fromStep](const ur::Move &m) { return m.from == fromStep; });
     };
 
-    // Highlight only one representative reserve counter when reserve entry is legal?
-    // Actually letting the player click ANY reserve counter on their side feels much more natural!
+    // Every free reserve disc can be picked, but only one is lifted and moved.
     for (auto &item : items) {
         const bool isMine = (item.side == m_pos.active_side);
         const bool canMove = allowSelect && isMine && item.step < m_rules.exit_step()
             && isLegalOrigin(item.step);
         item.selectable = canMove;
-        item.selected = allowSelect && isMine && m_selectedFrom >= 0 && item.step == m_selectedFrom;
-        item.hinted = allowSelect && isMine && m_hintedFrom >= 0 && item.step == m_hintedFrom;
-        // Slight tactile lift when selected.
-        const QVector3D basePos = counterWorldPos(item.side, item.step, item.slot);
-        item.x = basePos.x();
-        item.y = basePos.y() + (item.selected ? 3.2f : 0.0f);
-        item.z = basePos.z();
+        item.selected = allowSelect && item.id == m_selectedPieceId;
+        item.hinted = item.selected && item.step == m_hintedFrom;
+        const int slot = item.step == m_rules.exit_step() ? item.finishIndex : item.slot;
+        const QVector3D base = counterWorldPos(item.side, item.step, slot);
+        item.pose = {base, {}, 1, base.y()};
+        if (item.selected)
+            item.pose.position.setY(base.y() + 3.2f);
     }
     m_counters.notifyAllChanged();
 }
@@ -277,9 +270,15 @@ bool MatchController::humanTurn() const
     return m_pos.active_side == m_humanSide;
 }
 
+bool MatchController::canSelect() const
+{
+    return !m_inTitleScreen && !m_isRolling && !moveAnimating() && humanTurn()
+        && m_pos.phase == ur::Phase::AwaitingMove;
+}
+
 bool MatchController::canRoll() const
 {
-    if (m_inTitleScreen || m_isRolling || !humanTurn())
+    if (m_inTitleScreen || m_isRolling || moveAnimating() || !humanTurn())
         return false;
     return m_pos.phase == ur::Phase::OpeningRollOff || m_pos.phase == ur::Phase::AwaitingRoll;
 }
@@ -361,11 +360,21 @@ void MatchController::setEffectsVolume(float vol)
     emit settingsChanged();
 }
 
+void MatchController::setFastMoves(bool enabled)
+{
+    if (m_fastMoves == enabled)
+        return;
+    m_fastMoves = enabled;
+    emit settingsChanged();
+}
+
 void MatchController::setReducedMotion(bool enabled)
 {
     if (m_reducedMotion == enabled)
         return;
     m_reducedMotion = enabled;
+    if (enabled)
+        skipMoveAnimation();
     emit settingsChanged();
 }
 
@@ -388,6 +397,7 @@ void MatchController::setShowRouteHints(bool enabled)
 void MatchController::startVsComputer(int difficultyIndex)
 {
     ++m_matchGeneration;
+    resetMove();
     m_aiThinking = false;
     m_isRolling = false;
     m_cinematicActive = false;
@@ -423,6 +433,7 @@ void MatchController::startVsComputer(int difficultyIndex)
 void MatchController::startTwoPlayers()
 {
     ++m_matchGeneration;
+    resetMove();
     m_aiThinking = false;
     m_isRolling = false;
     m_cinematicActive = false;
@@ -477,6 +488,7 @@ void MatchController::resumeSavedMatch()
     }
 
     ++m_matchGeneration;
+    resetMove();
     m_aiThinking = false;
     m_isRolling = false;
     m_cinematicActive = false;
@@ -525,9 +537,10 @@ void MatchController::returnToTitle()
 {
     ++m_matchGeneration;
     m_aiThinking = false;
+    m_inTitleScreen = true;
     if (m_isRolling)
         skipDiceAnimation();
-    m_inTitleScreen = true;
+    skipMoveAnimation();
     m_sound.setCue(ur::audio::Cue::Courtyard);
     clearSelection();
     checkSavedMatchExists();
@@ -543,7 +556,7 @@ void MatchController::enterInspectFromTitle()
 
 void MatchController::rollDice()
 {
-    if (m_isRolling)
+    if (m_inTitleScreen || m_isRolling || moveAnimating())
         return;
     if (m_pos.phase != ur::Phase::OpeningRollOff && m_pos.phase != ur::Phase::AwaitingRoll)
         return;
@@ -699,7 +712,7 @@ void MatchController::selectCounterById(int pieceId)
     if (pieceId < 0 || pieceId >= 14)
         return;
     const auto &item = m_counters.items()[static_cast<std::size_t>(pieceId)];
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn()) {
+    if (!canSelect()) {
         if (canRoll())
             setFeedback(QStringLiteral("Roll the dice first before choosing a counter."));
         return;
@@ -722,7 +735,7 @@ void MatchController::selectCounterById(int pieceId)
                 }
             }
             if (m_rules.is_safe_rosette(item.step)) {
-                m_sound.playBlocked(item.x);
+                m_sound.playBlocked(item.pose.position.x());
                 setFeedback(QStringLiteral("The central flower protects that counter from capture."));
                 return;
             }
@@ -735,20 +748,35 @@ void MatchController::selectCounterById(int pieceId)
         setFeedback(QStringLiteral("This counter has already left the board."));
         return;
     }
-    selectOrigin(item.step);
+    previewOrigin(item.step, pieceId);
+}
+
+int MatchController::findCounter(ur::Side side, int step) const
+{
+    for (const auto &item : m_counters.items()) {
+        if (item.side == side && item.step == step)
+            return item.id;
+    }
+    return -1;
 }
 
 void MatchController::selectOrigin(int fromStep)
+{
+    previewOrigin(fromStep, -1);
+}
+
+void MatchController::previewOrigin(int fromStep, int pieceId)
 {
     if (m_isRolling) {
         skipDiceAnimation();
         return;
     }
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn() || !m_pos.current_roll)
+    if (!canSelect() || !m_pos.current_roll)
         return;
 
     // Clicking the already-selected piece confirms the move immediately!
-    if (m_selectedFrom == fromStep && m_previewTo >= 1) {
+    if (m_selectedFrom == fromStep && m_previewTo >= 1
+        && (pieceId < 0 || pieceId == m_selectedPieceId)) {
         confirmSelectedMove();
         return;
     }
@@ -760,11 +788,10 @@ void MatchController::selectOrigin(int fromStep)
         return;
     }
 
-    {
-        const auto originSq = ur::step_to_square(m_pos.active_side, fromStep);
-        const float originX = originSq ? squareWorldPos(originSq->column, originSq->row).x() : -105.0f;
-        m_sound.playCounterSelect(originX);
-    }
+    m_selectedPieceId = pieceId >= 0 ? pieceId : findCounter(m_pos.active_side, fromStep);
+    if (m_selectedPieceId < 0)
+        return;
+    m_sound.playCounterSelect(m_counters.items()[m_selectedPieceId].pose.position.x());
 
     const int roll = m_pos.current_roll->total();
     const int toStep = fromStep + roll;
@@ -827,7 +854,7 @@ void MatchController::clickSquare(int column, int row)
         skipDiceAnimation();
         return;
     }
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn())
+    if (!canSelect())
         return;
 
     const ur::Side side = m_pos.active_side;
@@ -866,7 +893,7 @@ void MatchController::clickSquare(int column, int row)
 
 void MatchController::clickExitBeacon(int sideIdx)
 {
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn())
+    if (!canSelect())
         return;
     if (sideIdx != static_cast<int>(ur::side_index(m_pos.active_side)))
         return;
@@ -885,7 +912,7 @@ void MatchController::clickExitBeacon(int sideIdx)
 
 void MatchController::confirmSelectedMove()
 {
-    if (m_selectedFrom < 0 || m_pos.phase != ur::Phase::AwaitingMove || !humanTurn())
+    if (m_selectedFrom < 0 || !canSelect())
         return;
 
     for (const auto &m : ur::legal_moves(m_pos, m_rules)) {
@@ -900,6 +927,7 @@ void MatchController::clearSelection()
 {
     if (m_selectedFrom == -1 && m_previewTo == -1 && m_previewPath.isEmpty())
         return;
+    m_selectedPieceId = -1;
     m_selectedFrom = -1;
     m_previewTo = -1;
     m_previewCapture = false;
@@ -912,7 +940,7 @@ void MatchController::clearSelection()
 
 void MatchController::cycleSelection(int delta)
 {
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn())
+    if (!canSelect())
         return;
     const auto moves = ur::legal_moves(m_pos, m_rules);
     if (moves.empty())
@@ -933,7 +961,7 @@ void MatchController::cycleSelection(int delta)
 
 void MatchController::selectLegalMoveIndex(int idx)
 {
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn())
+    if (!canSelect())
         return;
     const auto moves = ur::legal_moves(m_pos, m_rules);
     if (idx < 0 || idx >= static_cast<int>(moves.size()))
@@ -943,7 +971,9 @@ void MatchController::selectLegalMoveIndex(int idx)
 
 void MatchController::requestHint()
 {
-    if (m_pos.phase != ur::Phase::AwaitingMove || !humanTurn()) {
+    if (moveAnimating())
+        return;
+    if (!canSelect()) {
         setFeedback(QStringLiteral("Roll the dice first to ask for move advice."));
         return;
     }
@@ -957,50 +987,61 @@ void MatchController::requestHint()
     emit messageChanged();
 }
 
+void MatchController::resetMove()
+{
+    m_pendingMove.reset();
+    m_lastMovePath.clear();
+    m_captureOffset = {};
+    emit captureOffsetChanged();
+}
+
 void MatchController::commitMove(const ur::Move &move)
 {
-    const ur::Side mover = m_pos.active_side;
+    if (moveAnimating())
+        return;
     const auto res = ur::apply_move(m_pos, move, m_rules);
     if (!res.ok)
         return;
 
+    const int id = m_selectedPieceId >= 0 ? m_selectedPieceId : findCounter(move.side, move.from);
+    const auto other = ur::opponent(move.side);
+    const int victim = move.captures ? findCounter(other, move.to) : -1;
+    if (id < 0 || (move.captures && victim < 0))
+        return;
+
+    const auto &items = m_counters.items();
+    const auto &piece = items[id];
+    const auto origin = counterWorldPos(move.side, move.from, piece.slot);
+    std::optional<QVector3D> reserve;
+    if (move.captures)
+        reserve = counterWorldPos(other, 0, items[victim].slot);
+
+    using ur::presentation::CounterMotion;
+    std::vector<CounterMotion::Stop> route{{origin}};
+    m_lastMovePath.clear();
+    for (int step = move.from + 1; step <= move.to; ++step) {
+        const auto at = counterWorldPos(move.side, step, m_pos.finished[ur::side_index(move.side)]);
+        const bool occupied = m_pos.has_piece(move.side, step)
+            || (m_rules.is_shared(step) && m_pos.has_piece(other, step));
+        route.push_back({at, occupied});
+        m_lastMovePath.append(QVariantMap{{"pieceId", id}, {"step", step},
+                                          {"x", at.x()}, {"y", at.y()}, {"z", at.z()}});
+    }
+
+    const float rate = m_fastMoves ? 1.75f : (humanTurn() ? 1.0f : 1.2f);
+    m_pendingMove = PendingMove{move, res.next, id, victim,
+        CounterMotion(std::move(route), piece.pose.position.y() - origin.y(), reserve, m_fastMoves), rate};
+
+    // Save the decision now. Keep the visible turn and scores until both counters have landed.
     m_record.actions.push_back(ur::RecordedAction::make_move(move.from, move.to));
+    if (res.next.phase == ur::Phase::Finished)
+        clearSavedMatch();
+    else
+        persistMatch();
 
-    // Synthesize shell slide & plaque placement (plus capture knock / rosette shimmer).
-    {
-        const auto destSq = ur::step_to_square(mover, move.to);
-        const float destX = destSq ? squareWorldPos(destSq->column, destSq->row).x() : 125.0f;
-        m_sound.playCounterSlide(destX * 0.5f);
-        m_sound.playCounterPlace(destX, move.captures, move.lands_on_rosette, move.finishes_piece);
-    }
-
-    // Update the exact physical CounterModel items so QML animates THIS specific piece
-    // (and any captured piece returning to its reserve slot!).
-    auto &items = m_counters.items();
-    const int moverBase = (mover == ur::Side::lower) ? 0 : 7;
-    for (int slot = 0; slot < 7; ++slot) {
-        auto &item = items[static_cast<std::size_t>(moverBase + slot)];
-        if (item.step == move.from) {
-            item.step = move.to;
-            break;
-        }
-    }
-    if (move.captures) {
-        const ur::Side opp = ur::opponent(mover);
-        const int oppBase = (opp == ur::Side::lower) ? 0 : 7;
-        for (int slot = 0; slot < 7; ++slot) {
-            auto &item = items[static_cast<std::size_t>(oppBase + slot)];
-            if (item.step == move.to) {
-                item.step = 0; // Sent back to reserve!
-                break;
-            }
-        }
-    }
-
-    m_pos = res.next;
-    m_sound.setCue(ur::audio::matchCue(m_pos));
     m_hintedFrom = -1;
     m_hintMessage.clear();
+    m_selectedPieceId = -1;
     m_selectedFrom = -1;
     m_previewTo = -1;
     m_previewCapture = false;
@@ -1008,45 +1049,118 @@ void MatchController::commitMove(const ur::Move &move)
     m_previewLabel.clear();
     m_previewPath.clear();
 
-    // Emit rosette visual pulse if applicable.
-    if (move.lands_on_rosette) {
-        m_rosettePulseStep = move.to;
-        m_rosettePulseSide = static_cast<int>(ur::side_index(mover));
-        emit rosettePulseChanged();
+    if (m_reducedMotion) {
+        skipMoveAnimation();
+        return;
     }
+    m_sound.playCounterSlide(origin.x());
+    refreshCounterSelectability();
+    m_counters.setPose(id, m_pendingMove->track.mover(0));
+    m_feedbackMessage = move.captures ? QStringLiteral("Capturing on square %1").arg(move.to)
+                        : move.finishes_piece ? QStringLiteral("Bringing a counter home")
+                        : QStringLiteral("Moving to square %1").arg(move.to);
+    emit selectionChanged();
+    emit stateChanged();
+    emit messageChanged();
+}
+
+void MatchController::stepMoveFrame(float dtSeconds)
+{
+    if (!m_pendingMove || dtSeconds <= 0)
+        return;
+    auto &pending = *m_pendingMove;
+    const auto &track = pending.track;
+    const auto &move = pending.move;
+    const float before = pending.elapsedMs;
+    const float now = before + dtSeconds * 1000 * pending.rate;
+    pending.elapsedMs = now;
+    const auto crossed = [before, now](float time) { return before < time && now >= time; };
+
+    const auto attacker = track.mover(now);
+    m_counters.setPose(pending.pieceId, attacker);
+    if (move.captures) {
+        const auto victim = track.captured(now);
+        m_counters.setPose(pending.victimId, victim);
+        if (crossed(track.contactMs()))
+            m_sound.playCounterKnock(victim.position.x());
+        if (crossed(track.returnMs()))
+            m_sound.playCounterReturn(victim.position.x());
+        const auto offset = track.impulse(now);
+        if (offset != m_captureOffset) {
+            m_captureOffset = offset;
+            emit captureOffsetChanged();
+        }
+    }
+    if (crossed(track.arrivalMs())) {
+        m_sound.playCounterPlace(attacker.position.x(), move.lands_on_rosette, move.finishes_piece);
+        if (move.lands_on_rosette) {
+            m_rosettePulseStep = move.to;
+            m_rosettePulseSide = static_cast<int>(ur::side_index(move.side));
+            emit rosettePulseChanged();
+        }
+    }
+    if (now >= track.durationMs())
+        finishMove();
+}
+
+void MatchController::skipMoveAnimation()
+{
+    if (!m_pendingMove)
+        return;
+    const auto &pending = *m_pendingMove;
+    const auto &move = pending.move;
+    if (pending.elapsedMs < pending.track.arrivalMs() && !m_inTitleScreen) {
+        const auto at = pending.track.mover(pending.track.durationMs()).position;
+        m_sound.playCounterPlace(at.x(), move.lands_on_rosette, move.finishes_piece);
+    }
+    finishMove();
+}
+
+void MatchController::finishMove()
+{
+    const auto move = m_pendingMove->move;
+    const auto mover = move.side;
+    auto &items = m_counters.items();
+    auto &piece = items[m_pendingMove->pieceId];
+    piece.step = move.to;
+    if (move.finishes_piece)
+        piece.finishIndex = m_pos.finished[ur::side_index(mover)];
+    if (move.captures)
+        items[m_pendingMove->victimId].step = 0;
+
+    m_pos = m_pendingMove->next;
+    m_pendingMove.reset();
+    if (!m_captureOffset.isNull()) {
+        m_captureOffset = {};
+        emit captureOffsetChanged();
+    }
+    m_sound.setCue(ur::audio::matchCue(m_pos));
 
     QString msg;
     if (m_pos.phase == ur::Phase::Finished && m_pos.winner) {
         msg = QStringLiteral("%1 brings all seven counters home and wins the match!")
                   .arg(sideName(*m_pos.winner));
-        clearSavedMatch();
     } else if (move.captures && move.lands_on_rosette) {
         msg = QStringLiteral("%1 captures on square %2 and lands on a flower — roll again!")
                   .arg(sideName(mover))
                   .arg(move.to);
-        persistMatch();
     } else if (move.captures) {
         msg = QStringLiteral("%1 captures %2 on square %3!")
                   .arg(sideName(mover), sideName(ur::opponent(mover)))
                   .arg(move.to);
-        persistMatch();
     } else if (move.finishes_piece) {
         msg = QStringLiteral("%1 brings a counter home (%2 of 7).")
                   .arg(sideName(mover))
                   .arg(m_pos.finished[ur::side_index(mover)]);
-        persistMatch();
     } else if (move.lands_on_rosette) {
         msg = QStringLiteral("%1 lands on a flower — extra throw!").arg(sideName(mover));
-        persistMatch();
     } else if (move.from == 0) {
         msg = QStringLiteral("%1 enters a counter on square %2.").arg(sideName(mover)).arg(move.to);
-        persistMatch();
     } else {
         msg = QStringLiteral("%1 moves from square %2 to %3.")
                   .arg(sideName(mover))
                   .arg(move.from)
                   .arg(move.to);
-        persistMatch();
     }
 
     m_feedbackMessage = msg;
@@ -1062,7 +1176,7 @@ void MatchController::commitMove(const ur::Move &move)
 
 void MatchController::scheduleAiIfNeeded()
 {
-    if (m_inTitleScreen || !m_vsComputer || m_isRolling || m_pos.phase == ur::Phase::Finished)
+    if (m_inTitleScreen || !m_vsComputer || m_isRolling || moveAnimating() || m_pos.phase == ur::Phase::Finished)
         return;
     if (m_pos.active_side == m_humanSide)
         return;

@@ -46,7 +46,9 @@ public:
     void playDiceClink(float intensity, float worldX);
     void playCounterSelect(float worldX);
     void playCounterSlide(float worldX);
-    void playCounterPlace(float worldX, bool isCapture, bool isRosette, bool isFinish);
+    void playCounterPlace(float worldX, bool isRosette, bool isFinish);
+    void playCounterKnock(float worldX);
+    void playCounterReturn(float worldX);
     void playBlocked(float worldX = 0.0f);
 
 private:
