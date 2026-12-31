@@ -176,6 +176,11 @@ QVector3D position(MatchController &ctrl, int id)
             index.data(CounterModel::ZRole).toFloat()};
 }
 
+QVariantMap moveTarget(MatchController &ctrl, int id)
+{
+    return ctrl.counters()->index(id, 0).data(CounterModel::MoveTargetRole).toMap();
+}
+
 void test_counter_motion()
 {
     using ur::presentation::CounterMotion;
@@ -213,11 +218,17 @@ void test_route_and_input()
     ctrl.setSaveDirectory(dir.path());
     ctrl.resumeSavedMatch();
     const auto stationary = position(ctrl, 0);
+    const auto entry = moveTarget(ctrl, 1);
+    check(entry["rosette"].toBool() && entry["position"].value<QVector3D>() == ctrl.squareWorldPos(0, 2)
+              && moveTarget(ctrl, 4) == entry && moveTarget(ctrl, 7).isEmpty(),
+          "Each legal reserve disc previews its rosette, excluding the other side");
+    check(ctrl.selectedFrom() < 0 && ctrl.previewPath().isEmpty(), "Hover data leaves selection untouched");
     ctrl.selectCounterById(1);
     ctrl.selectCounterById(4);
     check(!ctrl.moveAnimating() && position(ctrl, 1).y() == 0 && position(ctrl, 4).y() > 0,
           "Changing reserve choice lifts only the chosen piece");
     ctrl.confirmSelectedMove();
+    check(moveTarget(ctrl, 4).isEmpty(), "No stale preview during a move");
     const auto path = ctrl.lastMovePath();
     check(path.size() == 4, "Entry exposes four route centres");
     for (int i = 0; i < path.size(); ++i) {
@@ -247,6 +258,8 @@ void test_route_and_input()
     rec.actions.push_back(roll(4));
     saveScenario(dir, rec);
     ctrl.resumeSavedMatch();
+    check(moveTarget(ctrl, 0).isEmpty() && !moveTarget(ctrl, 6).isEmpty(),
+          "Occupied entry square blocks reserve previews");
     ctrl.selectOrigin(4);
     ctrl.confirmSelectedMove();
     ctrl.stepMoveFrame(0.185f);
@@ -328,6 +341,9 @@ void test_bearing_off()
     ctrl.setSaveDirectory(dir.path());
     ctrl.resumeSavedMatch();
     check(ctrl.lowerFinished() == 6, "Resumed with six counters home");
+    const auto exit = moveTarget(ctrl, 0);
+    check(exit["exit"].toBool() && exit["position"].value<QVector3D>() == ctrl.exitBeaconWorldPos(1),
+          "Bearing off previews the active side's exit");
     ctrl.selectOrigin(12);
     ctrl.confirmSelectedMove();
     ctrl.stepMoveFrame(0.295f);
@@ -387,10 +403,18 @@ void test_capture_clicking_opponent_counter()
     }
     check(lowerId >= 0 && upperId >= 0, "Located both attacking and target counters");
 
+    const auto capture = moveTarget(ctrl, lowerId);
+    check(capture["capture"].toBool() && moveTarget(ctrl, upperId).isEmpty(),
+          "Only the attacker receives a capture preview");
+
     // 1) Click my counter -> previews capture on step 7.
     ctrl.selectCounterById(lowerId);
     check(ctrl.selectedFrom() == 5 && ctrl.previewTo() == 7 && ctrl.previewIsCapture(),
           "Selecting attacking counter previews capture");
+
+    check(capture["position"].value<QVector3D>() == ctrl.previewDestPos()
+              && !moveTarget(ctrl, 0)["capture"].toBool() && ctrl.selectedFrom() == 5,
+          "Hovering another option preserves the selected capture");
 
     // 2) Click opponent's counter directly -> MUST confirm the capture and send Upper back to reserve!
     ctrl.selectCounterById(upperId);

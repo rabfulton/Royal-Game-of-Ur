@@ -63,7 +63,7 @@ QVariant CounterModel::data(const QModelIndex &index, int role) const
     case RotationRole: return item.pose.rotation;
     case ScaleRole: return item.pose.scaleY;
     case GroundRole: return item.pose.groundY;
-    case SelectableRole: return item.selectable;
+    case MoveTargetRole: return item.moveTarget;
     case SelectedRole: return item.selected;
     case HintedRole: return item.hinted;
     case InReserveRole: return item.step == 0;
@@ -84,7 +84,7 @@ QHash<int, QByteArray> CounterModel::roleNames() const
         {RotationRole, "poseRotation"},
         {ScaleRole, "poseScaleY"},
         {GroundRole, "groundY"},
-        {SelectableRole, "selectable"},
+        {MoveTargetRole, "moveTarget"},
         {SelectedRole, "selected"},
         {HintedRole, "hinted"},
         {InReserveRole, "inReserve"},
@@ -208,17 +208,19 @@ void MatchController::refreshCounterSelectability()
     const bool allowSelect = canSelect();
 
     const auto moves = allowSelect ? ur::legal_moves(m_pos, m_rules) : std::vector<ur::Move>{};
-    auto isLegalOrigin = [&](int fromStep) {
-        return std::any_of(moves.begin(), moves.end(),
-                           [fromStep](const ur::Move &m) { return m.from == fromStep; });
-    };
-
-    // Every free reserve disc can be picked, but only one is lifted and moved.
+    // Reuse legal moves for pointer previews. Hover never changes the actual selection.
     for (auto &item : items) {
-        const bool isMine = (item.side == m_pos.active_side);
-        const bool canMove = allowSelect && isMine && item.step < m_rules.exit_step()
-            && isLegalOrigin(item.step);
-        item.selectable = canMove;
+        item.moveTarget.clear();
+        const auto move = std::find_if(moves.begin(), moves.end(), [&](const ur::Move &m) {
+            return m.side == item.side && m.from == item.step;
+        });
+        if (move != moves.end()) {
+            const auto target = move->finishes_piece
+                ? exitBeaconWorldPos(static_cast<int>(ur::side_index(item.side)))
+                : counterWorldPos(item.side, move->to, 0);
+            item.moveTarget = {{"position", target}, {"capture", move->captures},
+                               {"rosette", move->lands_on_rosette}, {"exit", move->finishes_piece}};
+        }
         item.selected = allowSelect && item.id == m_selectedPieceId;
         item.hinted = item.selected && item.step == m_hintedFrom;
         const int slot = item.step == m_rules.exit_step() ? item.finishIndex : item.slot;

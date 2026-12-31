@@ -23,12 +23,17 @@ Item {
     // 274 mm across the two outer rims. Leave 88 px above and below for the HUD.
     readonly property real tableDistance: Math.max(373, 625 * height / Math.max(1, width))
     readonly property real overheadDistance: 12 + 400 / (1 - 176 / Math.max(600, height))
-    property real orbitYaw: 4
-    property real orbitPitch: 37
+    CameraSpring { id: yaw; target: 4; enabled: sceneRoot.animateCamera }
+    CameraSpring { id: pitch; target: 37; enabled: sceneRoot.animateCamera }
+    CameraSpring {
+        id: distance
+        target: Math.max(70, Math.min(1450, sceneRoot.zoom * sceneRoot.presetDistance))
+        enabled: sceneRoot.animateCamera
+        frequency: 24
+    }
     property real zoom: 1
     readonly property real presetDistance: cameraPreset === "table" ? tableDistance
                                         : cameraPreset === "overhead" ? overheadDistance : 240
-    property real orbitDistance: Math.max(70, Math.min(1450, zoom * presetDistance))
     property vector3d orbitFocus: cameraPreset === "table" ? Qt.vector3d(2, 10, 33)
                                 : cameraPreset === "overhead" ? Qt.vector3d(2, 14, 9)
                                 : Qt.vector3d(-10, 16, 4)
@@ -37,8 +42,9 @@ Item {
         openingIntroActive = false
         cameraPreset = preset
         zoom = 1
-        orbitYaw = preset === "table" ? 4 : preset === "overhead" ? 0 : 18
-        orbitPitch = preset === "table" ? 37 : preset === "overhead" ? 84 : 14
+        const heading = preset === "table" ? 4 : preset === "overhead" ? 0 : 18
+        yaw.target = heading + 360 * Math.round((yaw.value - heading) / 360)
+        pitch.target = preset === "table" ? 37 : preset === "overhead" ? 84 : 14
     }
 
     function skipOpening() {
@@ -63,8 +69,8 @@ Item {
                 animation.complete()
         }
     }
-    readonly property bool cameraMoving: turn.running || yaw.running || pitch.running
-                                         || distance.running || focusMove.running
+    readonly property bool settling: yaw.running || pitch.running || distance.running
+    readonly property bool cameraMoving: turn.running || settling || focusMove.running
     onAnimateCameraChanged: {
         if (!animateCamera && cameraMoving)
             finishCameraMotion()
@@ -73,18 +79,6 @@ Item {
     Behavior on flipYawOffset {
         enabled: sceneRoot.animateCamera
         NumberAnimation { id: turn; duration: 900; easing.type: Easing.InOutCubic }
-    }
-    Behavior on orbitYaw {
-        enabled: sceneRoot.animateCamera
-        RotationAnimation { id: yaw; duration: 520; direction: RotationAnimation.Shortest; easing.type: Easing.OutCubic }
-    }
-    Behavior on orbitPitch {
-        enabled: sceneRoot.animateCamera
-        NumberAnimation { id: pitch; duration: 520; easing.type: Easing.OutCubic }
-    }
-    Behavior on orbitDistance {
-        enabled: sceneRoot.animateCamera
-        NumberAnimation { id: distance; duration: 520; easing.type: Easing.OutCubic }
     }
     Behavior on orbitFocus {
         enabled: sceneRoot.animateCamera
@@ -165,26 +159,32 @@ Item {
     // Pitching below 5.5 deg keeps the camera comfortably above the wood while tilting the view UP
     // so you can freely gaze across the courtyard, palms, Great Ziggurat, and Mesopotamian sky!
     readonly property vector3d userCameraTarget: {
-        const lookUpDeg = Math.max(0.0, 5.5 - orbitPitch)
-        const lookUpOffset = orbitDistance * Math.tan(lookUpDeg * Math.PI / 180.0)
+        const lookUpDeg = Math.max(0.0, 5.5 - pitch.value)
+        const lookUpOffset = distance.value * Math.tan(lookUpDeg * Math.PI / 180.0)
         return Qt.vector3d(viewFocus.x, viewFocus.y + lookUpOffset, viewFocus.z)
     }
 
     readonly property vector3d userCameraPos: {
-        const yawRad = (orbitYaw + flipYawOffset) * Math.PI / 180.0
-        const camElevDeg = Math.max(5.5, Math.min(86.0, orbitPitch))
+        const yawRad = (yaw.value + flipYawOffset) * Math.PI / 180.0
+        const camElevDeg = Math.max(5.5, Math.min(86.0, pitch.value))
         const pitchRad = camElevDeg * Math.PI / 180.0
-        const horiz = orbitDistance * Math.cos(pitchRad)
-        const y = Math.max(22.0, viewFocus.y + orbitDistance * Math.sin(pitchRad))
+        const horiz = distance.value * Math.cos(pitchRad)
+        const y = Math.max(22.0, viewFocus.y + distance.value * Math.sin(pitchRad))
         const x = viewFocus.x + horiz * Math.sin(yawRad)
         const z = viewFocus.z + horiz * Math.cos(yawRad)
         return Qt.vector3d(x, y, z)
     }
 
-    // One frame clock drives the dice, counter tracks, and title shots.
+    // Only advance active tracks. An idle table needs no frame clock.
     FrameAnimation {
         running: sceneRoot.match.isRolling || sceneRoot.match.moveAnimating || sceneRoot.titleReelActive
+                 || sceneRoot.settling
         onTriggered: {
+            if (sceneRoot.settling) {
+                yaw.advance(frameTime)
+                pitch.advance(frameTime)
+                distance.advance(frameTime)
+            }
             if (sceneRoot.match.isRolling)
                 sceneRoot.match.stepDiceFrame(frameTime)
             else if (sceneRoot.match.moveAnimating)
@@ -247,6 +247,34 @@ Item {
         specularAmount: sceneRoot.match.weatheredBoard ? 0.50 : 0.62
     }
 
+    component Decal: Model {
+        id: decal
+        required property string motif
+        property color tint: "white"
+        property real diameter: 34
+        source: "#Rectangle"
+        castsShadows: false
+        receivesShadows: false
+        eulerRotation.x: -90
+        scale: Qt.vector3d(diameter / 100, diameter / 100, 1)
+        materials: PrincipledMaterial {
+            baseColor: decal.tint
+            baseColorMap: Texture {
+                source: "qrc:/textures/Move" + decal.motif + ".png"
+                generateMipmaps: true
+                mipFilter: Texture.Linear
+            }
+            lighting: PrincipledMaterial.NoLighting
+            alphaMode: PrincipledMaterial.Blend
+        }
+    }
+
+    component CounterDisc: Model {
+        required property var targetMove
+        required property int stepNumber
+        readonly property bool playable: targetMove.position !== undefined
+    }
+
     Texture {
         id: panorama
         source: sceneRoot.environmentPreset.panorama ? "qrc:/textures/Backdrop_" + sceneRoot.environmentPreset.panorama + ".jpg" : ""
@@ -263,8 +291,9 @@ Item {
         environment: ExtendedSceneEnvironment {
             backgroundMode: SceneEnvironment.Color
             clearColor: "#1b1816"
-            lightProbe: sceneRoot.environmentPreset.panorama ? panorama : null
-            probeOrientation: Qt.vector3d(0, 180, 0)
+            lightProbe: Texture {
+                source: "qrc:/probes/" + (sceneRoot.environmentPreset.panorama || "museum") + ".hdr"
+            }
             probeExposure: sceneRoot.environmentPreset.probeExposure
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: sceneRoot.lowQuality ? SceneEnvironment.Medium : SceneEnvironment.High
@@ -323,7 +352,6 @@ Item {
             eulerRotation: sceneRoot.environmentPreset.keyRotation
             brightness: sceneRoot.environmentPreset.keyPower
             color: sceneRoot.environmentPreset.keyColor
-            ambientColor: sceneRoot.environmentPreset.ambient
             castsShadow: true
             shadowMapQuality: sceneRoot.lowQuality ? Light.ShadowMapQualityMedium
                               : (sceneRoot.highQuality ? Light.ShadowMapQualityVeryHigh : Light.ShadowMapQualityHigh)
@@ -377,54 +405,6 @@ Item {
         PrincipledMaterial { id: matBitumen; baseColor: "#241917"; roughness: 0.68 }
         PrincipledMaterial { id: matInk; baseColor: "#211615"; roughness: 0.70 }
 
-        // Highlight materials for board readability.
-        PrincipledMaterial {
-            id: matSelectableRing
-            baseColor: "#e6be6c"
-            emissiveFactor: Qt.vector3d(0.45, 0.34, 0.12)
-            roughness: 0.35
-            opacity: 0.85
-        }
-        PrincipledMaterial {
-            id: matSelectedRing
-            baseColor: "#63b3ff"
-            emissiveFactor: Qt.vector3d(0.22, 0.52, 0.85)
-            roughness: 0.25
-        }
-        PrincipledMaterial {
-            id: matHintRing
-            baseColor: "#7be3a8"
-            emissiveFactor: Qt.vector3d(0.22, 0.65, 0.42)
-            roughness: 0.25
-        }
-        PrincipledMaterial {
-            id: matDestNormal
-            baseColor: "#f2c86b"
-            emissiveFactor: Qt.vector3d(0.65, 0.48, 0.16)
-            roughness: 0.25
-            opacity: 0.90
-        }
-        PrincipledMaterial {
-            id: matDestCapture
-            baseColor: "#e85d44"
-            emissiveFactor: Qt.vector3d(0.75, 0.22, 0.14)
-            roughness: 0.25
-            opacity: 0.92
-        }
-        PrincipledMaterial {
-            id: matDestRosette
-            baseColor: "#74c8ff"
-            emissiveFactor: Qt.vector3d(0.28, 0.60, 0.85)
-            roughness: 0.20
-            opacity: 0.94
-        }
-        PrincipledMaterial {
-            id: matPathDot
-            baseColor: "#f5d792"
-            emissiveFactor: Qt.vector3d(0.50, 0.38, 0.14)
-            roughness: 0.30
-            opacity: 0.80
-        }
         PrincipledMaterial {
             id: matInvisibleHit
             baseColor: "#000000"
@@ -531,49 +511,53 @@ Item {
             }
         }
 
-        // Optional route stepping-stone preview dots leading from selected counter to destination.
         Repeater3D {
             model: sceneRoot.match.showRouteHints ? sceneRoot.match.previewPath : []
-            delegate: Model {
+            delegate: Decal {
+                id: dot
+                required property int index
                 required property var modelData
-                source: "#Sphere"
-                castsShadows: false
-                receivesShadows: false
                 visible: !modelData.isDestination
-                position: Qt.vector3d(modelData.x, modelData.y + 1.4, modelData.z)
-                scale: Qt.vector3d(0.055, 0.018, 0.055)
-                materials: [matPathDot]
+                motif: "Dot"
+                diameter: 12
+                property real reveal: 0
+                readonly property real amount: sceneRoot.match.reducedMotion ? 1 : reveal
+                opacity: amount
+                position: Qt.vector3d(modelData.x, modelData.y + 0.45 + (1 - amount) * 3, modelData.z)
+                SequentialAnimation on reveal {
+                    running: dot.visible && !sceneRoot.match.reducedMotion
+                    PauseAnimation { duration: dot.index * 30 }
+                    NumberAnimation { from: 0; to: 1; duration: 145; easing.type: Easing.OutCubic }
+                }
             }
         }
 
-        // Pulsing destination landing halo (on board square OR off-board exit beacon).
+        // A committed selection takes priority. Only that marker can confirm a move.
         Node {
-            id: destBeacon
-            visible: sceneRoot.match.selectedFrom >= 0 && sceneRoot.match.previewTo >= 1
-            position: sceneRoot.match.previewDestPos
+            id: beacon
+            readonly property bool chosen: sceneRoot.match.selectedFrom >= 0 && sceneRoot.match.previewTo >= 1
+            readonly property var preview: dragHandler.playableDisc?.targetMove
+            readonly property bool bearingOff: chosen ? sceneRoot.match.previewIsExit : !!preview?.exit
+            readonly property bool capture: chosen ? sceneRoot.match.previewIsCapture : !!preview?.capture
+            readonly property bool rosette: chosen ? sceneRoot.match.previewIsRosette : !!preview?.rosette
+            visible: chosen || !!preview
+            position: chosen ? sceneRoot.match.previewDestPos : (preview?.position ?? Qt.vector3d(0, 0, 0))
+            eulerRotation.y: bearingOff && sceneRoot.match.activeSide === 0 ? 180 : 0
 
-            property real pulseScale: 1.0
-            SequentialAnimation on pulseScale {
-                running: destBeacon.visible && !sceneRoot.match.reducedMotion
+            property real shimmer: 1
+            SequentialAnimation on shimmer {
+                running: beacon.chosen && !sceneRoot.match.reducedMotion
                 loops: Animation.Infinite
-                NumberAnimation { from: 0.94; to: 1.08; duration: 680; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 1.08; to: 0.94; duration: 680; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 1; to: 0.78; duration: 780; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.78; to: 1; duration: 780; easing.type: Easing.InOutSine }
             }
 
-            Model {
-                objectName: sceneRoot.match.previewIsExit
-                            ? ("exit:" + sceneRoot.match.activeSide)
-                            : "dest"
-                source: "#Cylinder"
-                pickable: true
-                castsShadows: false
-                receivesShadows: false
+            Decal {
+                objectName: beacon.bearingOff ? "exit:" + sceneRoot.match.activeSide : "dest"
+                motif: beacon.bearingOff ? "Exit" : beacon.capture ? "Capture" : beacon.rosette ? "Rosette" : "Ring"
+                pickable: beacon.chosen
+                opacity: !beacon.chosen ? 0.58 : sceneRoot.match.reducedMotion ? 1 : beacon.shimmer
                 y: 0.55
-                scale: Qt.vector3d(0.28 * destBeacon.pulseScale, 0.008, 0.28 * destBeacon.pulseScale)
-                materials: [
-                    sceneRoot.match.previewIsCapture ? matDestCapture
-                    : (sceneRoot.match.previewIsRosette ? matDestRosette : matDestNormal)
-                ]
             }
         }
 
@@ -588,7 +572,7 @@ Item {
                 required property real posX
                 required property real posY
                 required property real posZ
-                required property bool selectable
+                required property var moveTarget
                 required property bool selected
                 required property bool hinted
 
@@ -613,22 +597,28 @@ Item {
                     materials: [matContactShadow]
                 }
 
-                Model {
-                    visible: pieceNode.selectable || pieceNode.selected || pieceNode.hinted
-                    source: "#Cylinder"
-                    castsShadows: false
-                    receivesShadows: false
-                    y: pieceNode.selected ? -2.7 : 0.35
-                    scale: pieceNode.selected
-                           ? Qt.vector3d(0.255, 0.006, 0.255)
-                           : Qt.vector3d(0.242, 0.005, 0.242)
-                    materials: [
-                        pieceNode.selected ? matSelectedRing
-                        : (pieceNode.hinted ? matHintRing : matSelectableRing)
-                    ]
+                readonly property bool hovered: dragHandler.playableDisc === disc && !selected
+                property real hoverLift: hovered && !sceneRoot.match.reducedMotion ? 1.5 : 0
+                Behavior on hoverLift {
+                    enabled: !sceneRoot.match.reducedMotion && !pieceNode.selected && disc.playable
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                 }
 
-                Model {
+                Decal {
+                    visible: disc.playable
+                    motif: "Pool"
+                    y: 0.38 - pieceNode.hopLift
+                    tint: pieceNode.hinted ? "#64ffb3" : pieceNode.selected ? "#5bbaff"
+                          : pieceNode.hovered ? "#fff2a4" : "#ffbc44"
+                    diameter: pieceNode.hovered || pieceNode.selected ? 37 : 34
+                    opacity: pieceNode.hovered || pieceNode.selected ? 1 : 0.8
+                }
+
+                CounterDisc {
+                    id: disc
+                    targetMove: pieceNode.moveTarget
+                    stepNumber: pieceNode.step
+                    y: pieceNode.hoverLift
                     objectName: "counter:" + pieceNode.pieceId
                     geometry: counterGeo
                     eulerRotation: pieceNode.poseRotation
@@ -639,6 +629,17 @@ Item {
                     materials: pieceNode.side === 1 ? [matShell, matLapis] : [matShale, matTip]
                 }
             }
+        }
+
+        // Follow the bevel of the lifted disc without changing its pick surface.
+        Decal {
+            readonly property CounterDisc disc: dragHandler.playableDisc
+            visible: !!disc && disc.stepNumber !== sceneRoot.match.selectedFrom
+            position: disc ? disc.scenePosition.plus(Qt.vector3d(0, 4.86, 0)) : Qt.vector3d(0, 0, 0)
+            motif: "Pool"
+            diameter: 29
+            tint: "#fff0ad"
+            opacity: 0.52
         }
 
         // The four independently posed & weighty physically tumbled tetrahedral dice.
@@ -767,7 +768,49 @@ Item {
         id: dragHandler
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        hoverEnabled: false
+        hoverEnabled: true
+        cursorShape: dragging ? Qt.ClosedHandCursor : canClick ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+        readonly property bool canHover: enabled && containsMouse && !dragging && !sceneRoot.cameraMoving
+                                         && !sceneRoot.match.inTitleScreen && sceneRoot.match.humanTurn
+                                         && !sceneRoot.match.moveAnimating && !sceneRoot.match.isRolling
+        property Model hoverHit: null
+        readonly property CounterDisc hoveredDisc: hoverHit as CounterDisc
+        readonly property CounterDisc playableDisc: hoveredDisc?.playable ? hoveredDisc : null
+        readonly property bool canClick: !!playableDisc || hoverHit?.objectName === "dest"
+                                        || (sceneRoot.match.previewIsCapture
+                                            && hoveredDisc?.stepNumber === sceneRoot.match.previewTo)
+                                        || !!hoverHit?.objectName.startsWith("exit:")
+                                        || (hoverHit?.objectName === "dice" && sceneRoot.match.canRoll)
+        property bool pickPending: false
+
+        // Coalesce events into one ray cast and sleep while the pointer is still.
+        function requestPick() {
+            pickPending = canHover
+            if (!canHover)
+                hoverHit = null
+        }
+        onCanHoverChanged: requestPick()
+        onWidthChanged: requestPick()
+        onHeightChanged: requestPick()
+        FrameAnimation {
+            running: dragHandler.pickPending
+            onTriggered: {
+                dragHandler.pickPending = false
+                dragHandler.hoverHit = view3d.pick(dragHandler.mouseX, dragHandler.mouseY).objectHit
+            }
+        }
+        Connections {
+            target: sceneRoot.match
+            function onStateChanged() { dragHandler.requestPick() }
+            function onSelectionChanged() { dragHandler.requestPick() }
+        }
+        Connections {
+            target: sceneRoot
+            function onUserCameraPosChanged() { dragHandler.requestPick() }
+            function onUserCameraTargetChanged() { dragHandler.requestPick() }
+        }
+        onCanceled: dragging = false
 
         property bool dragging: false
         property bool movedDuringPress: false
@@ -775,6 +818,9 @@ Item {
         property real pressY: 0
         property real lastX: 0
         property real lastY: 0
+        property double lastSample: 0
+        property real yawSpeed: 0
+        property real pitchSpeed: 0
 
         onPressed: function(mouse) {
             pressX = mouse.x
@@ -782,12 +828,23 @@ Item {
             lastX = mouse.x
             lastY = mouse.y
             movedDuringPress = false
-            dragging = (mouse.button === Qt.RightButton || sceneRoot.cameraPreset === "inspect")
+            if (mouse.button === Qt.RightButton || sceneRoot.cameraPreset === "inspect") {
+                // Grab the current orientation even halfway through a previous glide.
+                yaw.target = yaw.value
+                pitch.target = pitch.value
+                yawSpeed = pitchSpeed = 0
+                lastSample = Date.now()
+                dragging = true
+            }
             if (sceneRoot.openingIntroActive)
                 sceneRoot.openingIntroActive = false
         }
 
         onPositionChanged: function(mouse) {
+            if (!pressed) {
+                requestPick()
+                return
+            }
             var dx = mouse.x - lastX
             var dy = mouse.y - lastY
             lastX = mouse.x
@@ -797,13 +854,25 @@ Item {
                 movedDuringPress = true
 
             if (dragging && !sceneRoot.match.cinematicCameraActive) {
-                sceneRoot.orbitYaw -= dx * 0.36
-                sceneRoot.orbitPitch = Math.max(-22.0, Math.min(86.0, sceneRoot.orbitPitch + dy * 0.32))
+                const now = Date.now()
+                const dt = Math.max(1, now - lastSample) / 1000
+                lastSample = now
+                const weight = 1 - Math.exp(-dt / 0.045)
+                yawSpeed += weight * (-dx * 0.36 / dt - yawSpeed)
+                pitchSpeed += weight * (dy * 0.32 / dt - pitchSpeed)
+                yaw.target -= dx * 0.36
+                pitch.target = Math.max(-22, Math.min(86, pitch.target + dy * 0.32))
             }
         }
 
         onReleased: function(mouse) {
+            const glide = dragging && movedDuringPress && Date.now() - lastSample < 80
             dragging = false
+            if (glide && sceneRoot.animateCamera) {
+                yaw.coast(Math.max(-240, Math.min(240, yawSpeed)), -Infinity, Infinity)
+                pitch.coast(Math.max(-150, Math.min(150, pitchSpeed)), -22, 86)
+            }
+            requestPick()
             if (mouse.button !== Qt.LeftButton || movedDuringPress)
                 return
 

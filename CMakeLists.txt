@@ -52,6 +52,7 @@ qt_add_resources(royal-game-of-ur music PREFIX "/music" BASE "${music_dir}" FILE
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/Capture.qml PROPERTIES QT_RESOURCE_ALIAS Capture.qml)
 set_source_files_properties(qml/EnvironmentPresets.js PROPERTIES QT_RESOURCE_ALIAS EnvironmentPresets.js)
+set_source_files_properties(qml/CameraSpring.qml PROPERTIES QT_RESOURCE_ALIAS CameraSpring.qml)
 set_source_files_properties(qml/BoardScene.qml PROPERTIES QT_RESOURCE_ALIAS BoardScene.qml)
 set_source_files_properties(qml/MesopotamiaBackdrop.qml PROPERTIES QT_RESOURCE_ALIAS MesopotamiaBackdrop.qml)
 set_source_files_properties(qml/HudOverlay.qml PROPERTIES QT_RESOURCE_ALIAS HudOverlay.qml)
@@ -78,6 +79,7 @@ qt_add_qml_module(royal-game-of-ur
         qml/Capture.qml
         qml/EnvironmentPresets.js
         qml/BoardScene.qml
+        qml/CameraSpring.qml
         qml/MesopotamiaBackdrop.qml
         qml/HudOverlay.qml
         qml/TitleOverlay.qml
@@ -100,6 +102,15 @@ add_custom_command(
 )
 qt_add_resources(royal-game-of-ur models PREFIX "/models" BASE "${model_dir}" FILES ${model_files})
 
+qt_add_resources(royal-game-of-ur probes PREFIX "/probes" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/probes"
+    FILES
+        assets/probes/courtyard.hdr
+        assets/probes/river_terrace.hdr
+        assets/probes/dusk.hdr
+        assets/probes/lamplit.hdr
+        assets/probes/museum.hdr
+)
+
 set(texture_files
     assets/textures/Backdrop_courtyard.jpg
     assets/textures/Backdrop_river_terrace.jpg
@@ -109,6 +120,12 @@ set(texture_files
     assets/textures/Darkstone_normal.png
     assets/textures/Darkstone_roughness.png
     assets/textures/DieGlow.png
+    assets/textures/MoveCapture.png
+    assets/textures/MoveDot.png
+    assets/textures/MoveExit.png
+    assets/textures/MovePool.png
+    assets/textures/MoveRing.png
+    assets/textures/MoveRosette.png
     assets/textures/Lapis_normal.png
     assets/textures/Lapis_roughness.png
     assets/textures/Lapis_worn.png
@@ -143,6 +160,12 @@ if(BUILD_TESTING)
     target_link_libraries(controller_test PRIVATE ur_core ur_ai Qt6::Gui Qt6::Qml Qt6::Multimedia)
     add_test(NAME controller COMMAND controller_test)
     set_tests_properties(controller PROPERTIES ENVIRONMENT "UR_NO_AUDIO=1")
+
+    find_package(Qt6QuickTest QUIET)
+    if(TARGET Qt6::QuickTest AND TARGET Qt6::qmltestrunner)
+        add_test(NAME camera COMMAND Qt6::qmltestrunner -platform offscreen
+                 -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_camera.qml")
+    endif()
 endif()
 
 install(TARGETS royal-game-of-ur RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -12,6 +12,7 @@
 #include <QQuaternion>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector3D>
 #include <QtQml/qqmlregistration.h>
 
@@ -33,7 +34,7 @@ public:
         RotationRole,
         ScaleRole,
         GroundRole,
-        SelectableRole,
+        MoveTargetRole,
         SelectedRole,
         HintedRole,
         InReserveRole,
@@ -47,7 +48,7 @@ public:
         int step{0}; // 0 = reserve, 1..14 = route, 15 = home
         int finishIndex{0};
         ur::presentation::CounterPose pose;
-        bool selectable{false};
+        QVariantMap moveTarget;
         bool selected{false};
         bool hinted{false};
     };
