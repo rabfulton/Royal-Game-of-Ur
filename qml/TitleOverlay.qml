@@ -10,6 +10,7 @@ Item {
     signal toggleFullscreen()
     signal openRules()
     signal inspectSet()
+    signal quitRequested()
 
     property int selectedDifficulty: match.difficulty
 
@@ -41,6 +42,11 @@ Item {
             width: 116
             label: titleRoot.match.musicVolume > 0 ? qsTr("Music on") : qsTr("Music off")
             onClicked: titleRoot.match.musicVolume = titleRoot.match.musicVolume > 0 ? 0 : 0.45
+        }
+        SmallActionBtn {
+            width: 82
+            label: qsTr("Quit")
+            onClicked: titleRoot.quitRequested()
         }
     }
 

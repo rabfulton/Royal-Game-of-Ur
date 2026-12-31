@@ -110,7 +110,7 @@ set(mesh_names Board Die Counter SkyDome Table Plinth Mat Cup DateBowl Jar Cloth
 list(TRANSFORM mesh_names PREPEND "assets/models/" OUTPUT_VARIABLE mesh_sources)
 list(TRANSFORM mesh_sources APPEND ".glb")
 list(TRANSFORM mesh_names APPEND ".bin" OUTPUT_VARIABLE model_files)
-list(APPEND model_files Oiledtimber.png Rivershell.png Lapis.png
+list(APPEND model_files BoardLite.bin Oiledtimber.png Rivershell.png Lapis.png
                 Redlimestone.png Paletips.png Darkstone.png)
 list(TRANSFORM model_files PREPEND "${model_dir}/")
 add_custom_command(
@@ -136,6 +136,10 @@ set(texture_files
     assets/textures/Backdrop_river_terrace.jpg
     assets/textures/Backdrop_dusk.jpg
     assets/textures/Backdrop_lamplit.jpg
+    assets/textures/BoardLite_albedo.png
+    assets/textures/BoardLite_worn.png
+    assets/textures/BoardLite_normal.png
+    assets/textures/BoardLite_roughness.png
     assets/textures/Clay.png
     assets/textures/Clay_normal.png
     assets/textures/Endgrain.png

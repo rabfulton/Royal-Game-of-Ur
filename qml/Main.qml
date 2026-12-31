@@ -87,6 +87,7 @@ Window {
                     boardScene.setPreset("inspect")
                     controller.enterInspectFromTitle()
                 }
+                onQuitRequested: root.close()
             }
 
             RulesModal {
@@ -159,8 +160,13 @@ Window {
                 return
             }
 
-            if (controller.inTitleScreen)
+            if (controller.inTitleScreen) {
+                if (event.key === Qt.Key_Escape) {
+                    root.close()
+                    event.accepted = true
+                }
                 return
+            }
 
             if (event.key === Qt.Key_Escape && boardScene.cameraMoving) {
                 boardScene.finishCameraMotion()

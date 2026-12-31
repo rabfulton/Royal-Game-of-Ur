@@ -224,6 +224,96 @@ def pack(path, output, materials):
             f.write(indices)
 
 
+def pack_board_lite(output):
+    """Build the 30-triangle BoardLite.bin matching tools/bake_board_lite.py's 2048x1024 atlas."""
+    atlas_w, atlas_h = 2048.0, 1024.0
+    top_x0, top_y0, top_w, top_h = 8.0, 8.0, 2032.0, 742.0
+    side_row_h = 106.0
+    side_rows_y = (772.0, 902.0)
+    side_pad_x = 8.0
+    outline_xz = [
+        (-150.5, 55.0),
+        (-0.5, 55.0),
+        (-0.5, 28.5),
+        (71.5, 28.5),
+        (71.5, 55.0),
+        (150.5, 55.0),
+        (150.5, -55.0),
+        (71.5, -55.0),
+        (71.5, -28.5),
+        (-0.5, -28.5),
+        (-0.5, -55.0),
+        (-150.5, -55.0),
+    ]
+
+    vertices = bytearray()
+    indices = bytearray()
+    vcount = 0
+
+    def add_quad(pts, uvs, normal, tangent):
+        nonlocal vcount
+        bx = normal[1] * tangent[2] - normal[2] * tangent[1]
+        by = normal[2] * tangent[0] - normal[0] * tangent[2]
+        bz = normal[0] * tangent[1] - normal[1] * tangent[0]
+        bl = math.sqrt(bx * bx + by * by + bz * bz) or 1.0
+        binormal = (bx / bl, by / bl, bz / bl)
+        base = vcount
+        for pos, uv in zip(pts, uvs, strict=True):
+            vertices.extend(struct.pack("<14f", *pos, *normal, *uv, *tangent, *binormal))
+        vcount += 4
+        indices.extend(struct.pack("<6I", base, base + 1, base + 2, base, base + 2, base + 3))
+
+    def top_uv(x, z):
+        sx = top_x0 + (x + 150.5) / 301.0 * top_w
+        sy = top_y0 + (z + 55.0) / 110.0 * top_h
+        return (sx / atlas_w, 1.0 - sy / atlas_h)
+
+    # Top H-shape surface (3 quads = 6 triangles), outward normal +Y, tangent +X.
+    for x0, x1, z0, z1 in (
+        (-150.5, -0.5, -55.0, 55.0),
+        (-0.5, 71.5, -28.5, 28.5),
+        (71.5, 150.5, -55.0, 55.0),
+    ):
+        pts = [(x0, 24.0, z1), (x1, 24.0, z1), (x1, 24.0, z0), (x0, 24.0, z0)]
+        uvs = [top_uv(x0, z1), top_uv(x1, z1), top_uv(x1, z0), top_uv(x0, z0)]
+        add_quad(pts, uvs, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0))
+
+    # 12 perimeter side walls (24 triangles), matching bake_board_lite.py's two strip rows.
+    edges = []
+    n = len(outline_xz)
+    for i in range(n):
+        p0, p1 = outline_xz[i], outline_xz[(i + 1) % n]
+        edges.append((p0, p1, math.hypot(p1[0] - p0[0], p1[1] - p0[1])))
+
+    for row_idx, group in enumerate((edges[:6], edges[6:])):
+        total_mm = sum(e[2] for e in group)
+        avail_px = atlas_w - side_pad_x * (len(group) + 1)
+        scale = avail_px / total_mm
+        cur_x = side_pad_x
+        py0 = side_rows_y[row_idx]
+        v_top = 1.0 - py0 / atlas_h
+        v_bot = 1.0 - (py0 + side_row_h) / atlas_h
+        for p0, p1, length in group:
+            pw = max(4.0, float(round(length * scale)))
+            if cur_x + pw > atlas_w - side_pad_x:
+                pw = atlas_w - side_pad_x - cur_x
+            u0, u1 = cur_x / atlas_w, (cur_x + pw) / atlas_w
+            tx, tz = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
+            normal = (-tz, 0.0, tx)
+            pts = [(p0[0], 0.0, p0[1]), (p1[0], 0.0, p1[1]), (p1[0], 24.0, p1[1]), (p0[0], 24.0, p0[1])]
+            uvs = [(u0, v_bot), (u1, v_bot), (u1, v_top), (u0, v_top)]
+            add_quad(pts, uvs, normal, (tx, 0.0, tz))
+            cur_x += pw + side_pad_x
+
+    bounds = (-150.5, 0.0, -55.0, 150.5, 24.0, 55.0)
+    idx_count = len(indices) // 4
+    print("BoardLite.bin bounds (mm)", list(bounds), idx_count // 3, "triangles")
+    with (output / "BoardLite.bin").open("wb") as f:
+        f.write(struct.pack("<6fIII", *bounds, len(vertices), 1, idx_count))
+        f.write(vertices)
+        f.write(indices)
+
+
 source, dest = map(Path, sys.argv[1:])
 dest.mkdir(parents=True, exist_ok=True)
 # Subset order matches BoardScene.qml and MesopotamiaBackdrop.qml.
@@ -239,6 +329,7 @@ pack(
         "Filled incisions",
     ],
 )
+pack_board_lite(dest)
 pack(source / "Die.glb", dest, ["Pale tips", "Dark stone"])
 pack(source / "Counter.glb", dest, ["Counter body", "Counter inlay"])
 pack(source / "SkyDome.glb", dest, ["Panorama"])

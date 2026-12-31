@@ -89,6 +89,7 @@ class MatchController : public QObject
     Q_PROPERTY(int diceCameraMode READ diceCameraMode WRITE setDiceCameraMode NOTIFY settingsChanged)
     Q_PROPERTY(int environmentSetting READ environmentSetting WRITE setEnvironmentSetting NOTIFY settingsChanged)
     Q_PROPERTY(int graphicsQuality READ graphicsQuality WRITE setGraphicsQuality NOTIFY settingsChanged)
+    Q_PROPERTY(bool detailedBoardMesh READ detailedBoardMesh WRITE setDetailedBoardMesh NOTIFY settingsChanged)
     Q_PROPERTY(bool weatheredBoard READ weatheredBoard WRITE setWeatheredBoard NOTIFY settingsChanged)
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY settingsChanged)
     Q_PROPERTY(bool soundMuted READ soundMuted WRITE setSoundMuted NOTIFY settingsChanged)
@@ -172,6 +173,7 @@ public:
     int diceCameraMode() const { return m_diceCameraMode; }
     int environmentSetting() const { return m_environmentSetting; }
     int graphicsQuality() const { return m_graphicsQuality; }
+    bool detailedBoardMesh() const { return m_detailedBoardMesh; }
     bool weatheredBoard() const { return m_weatheredBoard; }
     bool reducedMotion() const { return m_reducedMotion; }
     bool soundMuted() const { return m_sound.muted(); }
@@ -185,6 +187,7 @@ public:
     void setDiceCameraMode(int mode);
     void setEnvironmentSetting(int env);
     void setGraphicsQuality(int quality);
+    void setDetailedBoardMesh(bool enabled);
     void setWeatheredBoard(bool enabled);
     void setReducedMotion(bool enabled);
     void setSoundMuted(bool muted);
@@ -340,6 +343,7 @@ private:
     int m_diceCameraMode{DiceCamEveryRoll};
     int m_environmentSetting{EnvCourtyardUr};
     int m_graphicsQuality{1};
+    bool m_detailedBoardMesh{false};
     bool m_weatheredBoard{true};
     bool m_reducedMotion{false};
     bool m_flipBoardTwoPlayer{true};

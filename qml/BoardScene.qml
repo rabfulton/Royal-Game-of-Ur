@@ -484,6 +484,7 @@ Item {
 
         // Shared geometries and PBR inlay materials (crisp relief on board inlays, steady low shimmer on dice).
         SetGeometry { id: boardGeo; asset: "Board" }
+        SetGeometry { id: boardLiteGeo; asset: "BoardLite" }
         SetGeometry { id: dieGeo; asset: "Die" }
         SetGeometry { id: counterGeo; asset: "Counter" }
         SetGeometry { id: skyDomeGeo; asset: "SkyDome" }
@@ -513,6 +514,33 @@ Item {
 
         PrincipledMaterial { id: matBitumen; baseColor: "#241917"; roughness: 0.68 }
         PrincipledMaterial { id: matInk; baseColor: "#211615"; roughness: 0.70 }
+
+        // Baked 2048x1024 PBR atlas for the 30-triangle BoardLite mesh (1 draw call).
+        PrincipledMaterial {
+            id: matBoardLite
+            baseColorMap: Texture {
+                source: sceneRoot.match.detailedBoardMesh
+                        ? ""
+                        : (sceneRoot.match.weatheredBoard
+                           ? "qrc:/textures/BoardLite_worn.png"
+                           : "qrc:/textures/BoardLite_albedo.png")
+                generateMipmaps: true
+                mipFilter: Texture.Linear
+            }
+            normalMap: Texture {
+                source: sceneRoot.match.detailedBoardMesh ? "" : "qrc:/textures/BoardLite_normal.png"
+                generateMipmaps: true
+                mipFilter: Texture.Linear
+            }
+            normalStrength: 1.0
+            roughnessMap: Texture {
+                source: sceneRoot.match.detailedBoardMesh ? "" : "qrc:/textures/BoardLite_roughness.png"
+                generateMipmaps: true
+                mipFilter: Texture.Linear
+            }
+            roughness: 1.0
+            specularAmount: sceneRoot.match.weatheredBoard ? 0.50 : 0.62
+        }
 
         PrincipledMaterial {
             id: matInvisibleHit
@@ -556,11 +584,20 @@ Item {
             lightExposure: sceneRoot.lightExposure
         }
 
-        // The reconstructed British Museum Ur board (1928,1009.378) with bump-mapped inlays.
+        // The reconstructed British Museum Ur board (1928,1009.378): switchable between
+        // the 30-triangle baked PBR hull (fast on integrated GPUs) and the full carved 3D mesh.
         Model {
+            visible: sceneRoot.match.detailedBoardMesh
             geometry: boardGeo
             castsShadows: false
             materials: [matTimber, matBitumen, matShell, matLapis, matRed, matInk]
+        }
+
+        Model {
+            visible: !sceneRoot.match.detailedBoardMesh
+            geometry: boardLiteGeo
+            castsShadows: false
+            materials: [matBoardLite]
         }
 
         // 36-triangle hull nested strictly inside the board casts real shadows onto

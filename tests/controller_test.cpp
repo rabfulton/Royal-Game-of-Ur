@@ -270,6 +270,7 @@ void test_persisted_settings()
         ctrl.setDiceCameraMode(MatchController::DiceCamOff);
         ctrl.setEnvironmentSetting(MatchController::EnvLamplitRoom);
         ctrl.setGraphicsQuality(2);
+        ctrl.setDetailedBoardMesh(true);
         ctrl.setWeatheredBoard(false);
         ctrl.setReducedMotion(true);
         ctrl.setSoundMuted(true);
@@ -286,6 +287,7 @@ void test_persisted_settings()
     check(reloaded.diceCameraMode() == MatchController::DiceCamOff, "Persisted dice camera mode restored");
     check(reloaded.environmentSetting() == MatchController::EnvLamplitRoom, "Persisted environment restored");
     check(reloaded.graphicsQuality() == 2, "Persisted graphics quality restored");
+    check(reloaded.detailedBoardMesh(), "Persisted board mesh detail restored");
     check(!reloaded.weatheredBoard(), "Persisted board finish restored");
     check(reloaded.reducedMotion(), "Persisted reduced motion restored");
     check(reloaded.soundMuted(), "Persisted mute state restored");
@@ -294,6 +296,17 @@ void test_persisted_settings()
     check(!reloaded.flipBoardTwoPlayer(), "Persisted two-player flip setting restored");
     check(!reloaded.showRouteHints(), "Persisted route hints setting restored");
     check(reloaded.fastMoves(), "Persisted fast moves setting restored");
+
+    // Verify reduced motion keeps the camera fixed AND preserves natural 2.45 s dice physics.
+    reloaded.startTwoPlayers();
+    reloaded.rollDice();
+    check(reloaded.isRolling() && !reloaded.cinematicCameraActive(),
+          "Reduced motion disables cinematic camera during a throw");
+    for (int i = 0; i < 60; ++i)
+        reloaded.stepDiceFrame(1.0f / 60);
+    check(reloaded.isRolling() && std::abs(reloaded.diceAnimProgress() - 1.0f / 2.45f) < 0.001f,
+          "Reduced motion keeps natural 2.45s dice throw speed instead of rushing");
+    reloaded.skipDiceAnimation();
 
     // Verify DiceCamOff keeps cinematic camera disabled even when reduced motion is off.
     reloaded.setReducedMotion(false);

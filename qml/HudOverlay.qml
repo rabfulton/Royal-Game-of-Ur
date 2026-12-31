@@ -190,6 +190,13 @@ Item {
 
             ToggleRow {
                 width: parent.width
+                label: qsTr("Carved 3D board mesh")
+                checked: hudRoot.match.detailedBoardMesh
+                onToggled: hudRoot.match.detailedBoardMesh = !hudRoot.match.detailedBoardMesh
+            }
+
+            ToggleRow {
+                width: parent.width
                 label: qsTr("Fullscreen (F11)")
                 checked: hudRoot.fullscreen
                 onToggled: hudRoot.toggleFullscreen()

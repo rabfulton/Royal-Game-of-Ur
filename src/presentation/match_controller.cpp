@@ -382,6 +382,15 @@ void MatchController::setGraphicsQuality(int quality)
     emit settingsChanged();
 }
 
+void MatchController::setDetailedBoardMesh(bool enabled)
+{
+    if (m_detailedBoardMesh == enabled)
+        return;
+    m_detailedBoardMesh = enabled;
+    saveSettings();
+    emit settingsChanged();
+}
+
 void MatchController::setWeatheredBoard(bool enabled)
 {
     if (m_weatheredBoard == enabled)
@@ -694,7 +703,8 @@ void MatchController::rollDice()
     m_isRolling = true;
     m_cinematicActive = wantCinematic;
     // Luxurious, readable stone-weight throw: 3.45s VSync golf-orbit shot, 2.45s fixed camera.
-    m_diceAnimDurationSec = m_reducedMotion ? 0.35f : (wantCinematic ? 3.45f : 2.45f);
+    // Reduced motion keeps the camera fixed without speeding up the dice physics.
+    m_diceAnimDurationSec = wantCinematic ? 3.45f : 2.45f;
     m_diceElapsedSec = 0.0f;
     updateDicePoses(0.0f, 0.0f);
 
@@ -1426,6 +1436,7 @@ void MatchController::loadSettings()
     m_environmentSetting = std::clamp(store->value(QStringLiteral("environmentSetting"),
                                                    static_cast<int>(EnvCourtyardUr)).toInt(), 0, 4);
     m_graphicsQuality = std::clamp(store->value(QStringLiteral("graphicsQuality"), 1).toInt(), 0, 2);
+    m_detailedBoardMesh = store->value(QStringLiteral("detailedBoardMesh"), false).toBool();
     m_weatheredBoard = store->value(QStringLiteral("weatheredBoard"), true).toBool();
     m_reducedMotion = store->value(QStringLiteral("reducedMotion"), false).toBool();
     m_sound.setMuted(store->value(QStringLiteral("soundMuted"), false).toBool());
@@ -1451,6 +1462,7 @@ void MatchController::saveSettings() const
     store->setValue(QStringLiteral("diceCameraMode"), m_diceCameraMode);
     store->setValue(QStringLiteral("environmentSetting"), m_environmentSetting);
     store->setValue(QStringLiteral("graphicsQuality"), m_graphicsQuality);
+    store->setValue(QStringLiteral("detailedBoardMesh"), m_detailedBoardMesh);
     store->setValue(QStringLiteral("weatheredBoard"), m_weatheredBoard);
     store->setValue(QStringLiteral("reducedMotion"), m_reducedMotion);
     store->setValue(QStringLiteral("soundMuted"), m_sound.muted());
