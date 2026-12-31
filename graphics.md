@@ -6,17 +6,10 @@ A staged plan to improve how the Royal Game of Ur **looks** (light, materials, s
 
 ## 1. Where things stand
 
-### Next priority — two-player dice throws
-
-**Both players still throw on Light Shell’s side.** Dark Shale’s throw reverses horizontal travel, but the dice start, bounce and settle on the same side of the table. The camera now changes seats. The physical throw still needs to follow the roller.
-
-In [dice_physics.cpp](src/presentation/dice_physics.cpp), rotate the entire throw 180° around the board centre for Dark Shale. Keep the dice clear of the board and reserves. Check both seats with camera rotation on and off. Each player should cast from their own edge and see all four dice settle in front of them. Adjust the close-up to follow the new landing area.
-
-One camera issue remains. If the next player rolls during the seat change and immediately skips the throw, the view can briefly return to the middle of the turn.
-
 ### Implemented
 
-- Local two-player games rotate the view to the active player by default. The dice close-up keeps that viewing direction. Players can disable rotation, and computer games keep the human viewpoint.
+- Each player now has their own set of four dice resting on their side of the board (`+Z` for Light Shell, `-Z` for Dark Shale). Each side casts from their own near-left edge through the open corridor between their reserve and finished stacks, only the most recent roller's dice display scoring glints, and the close-up camera frames whichever side is rolling from either seat (with camera rotation on or off).
+- Local two-player games rotate the view to the active player by default, and rolling mid-rotation now completes cleanly onto the incoming seat even if skipped immediately. Players can disable rotation, and computer games keep the human viewpoint.
 - Counters follow the board route. Camera presets use a spring-driven orbit. Dice animation advances with rendered frames.
 - Environment presets use HDR lighting, quality-dependent ambient occlusion and scene-wide shadows. Shadow coverage extends to the camera’s far clipping plane. The old counter shadow decals are gone.
 - A modelled plank table, date bowl, cup, mat, workshop tools and other furnishings replace placeholder shapes. See [models and references](docs/models.md).

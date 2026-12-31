@@ -23,28 +23,60 @@ void check(bool cond, const char *msg)
 
 void test_dice_simulation_all_16_patterns()
 {
-    ur::presentation::DiceThrowSimulation sim;
-    for (std::uint8_t pattern = 0; pattern < 16; ++pattern) {
-        const auto roll = ur::DiceRoll::from_pattern(pattern);
-        sim.prepare_throw(roll, 1000 + pattern, pattern % 2 ? ur::Side::upper : ur::Side::lower);
-        const auto rest = sim.resting_poses();
-        const auto at_one = sim.sample(1.0f);
+    constexpr std::array<std::pair<float, float>, 7> kReserveOffsets = {{
+        {-142.0f, 103.0f}, {-116.0f, 103.0f}, {-90.0f, 103.0f}, {-64.0f, 103.0f},
+        {-129.0f, 126.0f}, {-103.0f, 126.0f}, {-77.0f, 126.0f},
+    }};
+    constexpr std::array<float, 3> kFinishX = {93.25f, 119.25f, 145.25f};
 
-        for (std::size_t i = 0; i < 4; ++i) {
-            check(rest[i].marked == roll.dice[i], "Die marked flag matches pattern");
-            check(std::abs(rest[i].position.y() - ur::presentation::kDieRestingY) < 0.01f,
-                  "Die rests flush on table");
-            check((rest[i].position - at_one[i].position).length() < 0.001f,
-                  "resting_poses matches sample(1.0)");
-            // Ensure no overlap between any pair of dice at rest (edge=19mm -> circumradius ~11mm).
-            for (std::size_t j = i + 1; j < 4; ++j) {
-                const float dist = (rest[i].position - rest[j].position).length();
-                check(dist > 17.5f, "Settled dice do not overlap");
+    ur::presentation::DiceThrowSimulation sim;
+    for (auto side : {ur::Side::lower, ur::Side::upper}) {
+        const float zSign = (side == ur::Side::lower) ? 1.0f : -1.0f;
+        for (std::uint8_t pattern = 0; pattern < 16; ++pattern) {
+            const auto roll = ur::DiceRoll::from_pattern(pattern);
+            sim.prepare_throw(roll, 1000 + pattern, side);
+            const auto rest = sim.resting_poses();
+            const auto at_one = sim.sample(1.0f);
+
+            for (std::size_t i = 0; i < 4; ++i) {
+                check(rest[i].marked == roll.dice[i], "Die marked flag matches pattern");
+                check(std::abs(rest[i].position.y() - ur::presentation::kDieRestingY) < 0.01f,
+                      "Die rests flush on table");
+                check(rest[i].position.z() * zSign > 65.0f,
+                      "Die settles on the roller's side of the board");
+                check((rest[i].position - at_one[i].position).length() < 0.001f,
+                      "resting_poses matches sample(1.0)");
+                // Ensure no overlap between any pair of dice at rest (edge=19mm -> circumradius ~11mm).
+                for (std::size_t j = i + 1; j < 4; ++j) {
+                    const float dist = (rest[i].position - rest[j].position).length();
+                    check(dist > 17.5f, "Settled dice do not overlap");
+                }
+            }
+
+            // Sample full throw trajectory to ensure dice stay clear of board, reserves and finished stacks.
+            for (int step = 0; step <= 40; ++step) {
+                const auto poses = sim.sample(static_cast<float>(step) / 40.0f);
+                for (const auto &p : poses) {
+                    const bool inBoardFootprint = std::abs(p.position.x()) < 160.0f
+                        && std::abs(p.position.z()) < 65.0f && p.position.y() < 26.0f;
+                    check(!inBoardFootprint, "Die trajectory stays clear of the board");
+                    if (p.position.y() < 18.0f) {
+                        for (const auto &[rx, rz] : kReserveOffsets) {
+                            const float d = std::hypot(p.position.x() - rx, p.position.z() - rz * zSign);
+                            check(d > 21.7f, "Die trajectory stays clear of reserve counters");
+                        }
+                        for (float fx : kFinishX) {
+                            const float d = std::hypot(p.position.x() - fx, p.position.z() - 103.0f * zSign);
+                            check(d > 21.7f, "Die trajectory stays clear of finished stacks");
+                        }
+                    }
+                }
             }
         }
     }
 
     // Verify 3-act cinematic camera begins and ends smoothly at exact user anchor.
+    sim.prepare_throw(ur::DiceRoll::from_pattern(0b0101), 1928, ur::Side::lower);
     const QVector3D userPos(32.0f, 255.0f, 255.0f);
     const QVector3D userTgt(2.0f, 10.0f, 12.0f);
     sim.prepare_camera(userPos, userTgt, 38.0f);
@@ -71,21 +103,123 @@ void test_dice_simulation_all_16_patterns()
 void test_second_player_camera()
 {
     ur::presentation::DiceThrowSimulation sim;
+
+    // 1) Dark Shale rolls on -Z, viewed from Dark Shale's seat (camera rotation ON).
     sim.prepare_throw(ur::DiceRoll::from_pattern(5), 1928, ur::Side::upper);
-    const QVector3D target(-2, 10, -33);
-    // Table and overhead views from the second seat, either side of the yaw wrap.
+    const QVector3D upperTarget(-2, 10, -33);
     for (const QVector3D offset : {QVector3D(-21, 224, -297), QVector3D(1, 480, -50)}) {
-        sim.prepare_camera(target + offset, target, 38.0f);
+        sim.prepare_camera(upperTarget + offset, upperTarget, 38.0f);
         auto prev = sim.sample_camera(0);
-        check((prev.position - target - offset).length() < 0.01f, "Shot starts at second seat");
+        check((prev.position - upperTarget - offset).length() < 0.01f, "Shot starts at second seat");
         for (int i = 1; i <= 100; ++i) {
             const auto shot = sim.sample_camera(i / 100.0f);
-            check(shot.position.z() < shot.target.z(), "Close-up stays facing across the board");
+            check(shot.position.z() < shot.target.z(), "Second-seat close-up stays on Dark Shale's side");
             check((shot.position - prev.position).length() < 42.0f, "Second seat orbit is continuous");
             prev = shot;
         }
-        check((prev.position - target - offset).length() < 0.01f, "Shot returns to second seat");
+        const auto mid = sim.sample_camera(0.4f);
+        check(mid.target.z() < -70.0f, "Second-seat close-up focuses on Dark Shale's landing zone");
+        check((prev.position - upperTarget - offset).length() < 0.01f, "Shot returns to second seat");
     }
+
+    // 2) Dark Shale rolls on -Z, viewed from Light Shell's fixed seat (camera rotation OFF / vs AI).
+    const QVector3D lowerTarget(2, 10, 33);
+    const QVector3D lowerOffset(21, 224, 297);
+    sim.prepare_camera(lowerTarget + lowerOffset, lowerTarget, 38.0f);
+    auto prev = sim.sample_camera(0);
+    for (int i = 1; i <= 100; ++i) {
+        const auto shot = sim.sample_camera(i / 100.0f);
+        check(shot.position.z() > shot.target.z(), "Fixed-seat close-up views Dark Shale across the board");
+        check((shot.position - prev.position).length() < 42.0f, "Fixed-seat across-board orbit is continuous");
+        prev = shot;
+    }
+    const auto acrossMid = sim.sample_camera(0.5f);
+    check(acrossMid.target.z() < -70.0f && acrossMid.position.y() > 80.0f,
+          "Fixed-seat close-up cranes over the board rim to Dark Shale's dice");
+    check((prev.position - lowerTarget - lowerOffset).length() < 0.01f, "Fixed-seat shot returns cleanly");
+}
+
+void test_two_sets_of_dice()
+{
+    QTemporaryDir tempDir;
+    check(tempDir.isValid(), "Created save directory for two-set dice test");
+
+    MatchController ctrl;
+    ctrl.setSaveDirectory(tempDir.path());
+    check(ctrl.dicePoses().size() == 8, "Board starts with two sets of four dice");
+
+    ctrl.startTwoPlayers();
+    const auto initial = ctrl.dicePoses();
+    check(initial.size() == 8, "Two-player match keeps eight dice on the table");
+    int upperCount = 0;
+    int lowerCount = 0;
+    for (const auto &entry : initial) {
+        const auto map = entry.toMap();
+        const int side = map["side"].toInt();
+        const auto pos = map["position"].value<QVector3D>();
+        check(!map["active"].toBool(), "No dice set is highlighted before the first roll");
+        if (side == 0) {
+            ++upperCount;
+            check(pos.z() < -65.0f, "Dark Shale's dice rest on the -Z side");
+        } else {
+            ++lowerCount;
+            check(pos.z() > 65.0f, "Light Shell's dice rest on the +Z side");
+        }
+    }
+    check(upperCount == 4 && lowerCount == 4, "Four dice belong to each side");
+
+    // Light Shell rolls first in the opening roll-off; Dark Shale's dice must stay still.
+    ctrl.rollDice();
+    ctrl.stepDiceFrame(0.4f);
+    const auto duringLower = ctrl.dicePoses();
+    for (int i = 0; i < 8; ++i) {
+        const auto before = initial[i].toMap();
+        const auto cur = duringLower[i].toMap();
+        if (cur["side"].toInt() == 0) {
+            check(!cur["active"].toBool(), "Inactive Dark Shale dice stay unhighlighted during Light roll");
+            check(cur["position"].value<QVector3D>() == before["position"].value<QVector3D>(),
+                  "Dark Shale dice do not move while Light Shell rolls");
+        } else {
+            check(cur["active"].toBool(), "Light Shell dice are active during Light roll");
+        }
+    }
+    ctrl.skipDiceAnimation();
+    const auto afterLower = ctrl.dicePoses();
+
+    // Dark Shale rolls second in the opening roll-off; Light Shell's dice stay where they landed.
+    check(ctrl.activeSide() == 0, "Opening roll-off passes to Dark Shale");
+    ctrl.rollDice();
+    ctrl.stepDiceFrame(0.4f);
+    const auto duringUpper = ctrl.dicePoses();
+    for (int i = 0; i < 8; ++i) {
+        const auto before = afterLower[i].toMap();
+        const auto cur = duringUpper[i].toMap();
+        if (cur["side"].toInt() == 1) {
+            check(!cur["active"].toBool(), "Light Shell dice lose active highlight when Dark Shale rolls");
+            check(cur["position"].value<QVector3D>() == before["position"].value<QVector3D>(),
+                  "Light Shell dice stay parked while Dark Shale rolls");
+        } else {
+            check(cur["active"].toBool(), "Dark Shale dice are active during Dark roll");
+        }
+    }
+    ctrl.skipDiceAnimation();
+
+    // Resuming the saved match restores the active highlight on the side that rolled last.
+    MatchController resumed;
+    resumed.setSaveDirectory(tempDir.path());
+    resumed.resumeSavedMatch();
+    int activeUpper = 0;
+    int activeLower = 0;
+    for (const auto &entry : resumed.dicePoses()) {
+        const auto map = entry.toMap();
+        if (map["active"].toBool()) {
+            if (map["side"].toInt() == 0)
+                ++activeUpper;
+            else
+                ++activeLower;
+        }
+    }
+    check(activeUpper == 4 && activeLower == 0, "Resumed match highlights Dark Shale's latest roll");
 }
 
 void test_dice_frame_pacing()
@@ -481,6 +615,7 @@ int main(int argc, char *argv[])
 
     test_dice_simulation_all_16_patterns();
     test_second_player_camera();
+    test_two_sets_of_dice();
     test_dice_frame_pacing();
     test_controller_skip_and_save_resume();
     test_counter_motion();

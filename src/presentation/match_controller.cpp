@@ -112,6 +112,11 @@ MatchController::MatchController(QObject *parent)
     buildBoardSquares();
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
     m_lastRoll = ur::DiceRoll::from_pattern(0b0101); // Preview pose: 2 marked, 2 unmarked.
+    m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(
+        ur::DiceRoll::from_pattern(0b0101), 1928, ur::Side::lower);
+    m_diceSims[ur::side_index(ur::Side::upper)].prepare_throw(
+        ur::DiceRoll::from_pattern(0b1010), 1929, ur::Side::upper);
+    m_activeDiceSide = ur::Side::lower;
     syncCountersFromPosition();
     updateDicePoses(1.0f, 1.0f);
     checkSavedMatchExists();
@@ -243,23 +248,31 @@ void MatchController::updateDicePoses(float physicsT, float shotS)
 {
     m_diceAnimProgress = std::clamp(shotS, 0.0f, 1.0f);
     const float clampedPhys = std::clamp(physicsT, 0.0f, 1.0f);
-    const auto poses = m_diceSim.sample(clampedPhys);
-    m_diceClusterCenter = m_diceSim.cluster_center(clampedPhys);
-    const auto cam = m_diceSim.sample_camera(m_diceAnimProgress);
+    const auto &activeSim = m_diceSims[ur::side_index(m_activeDiceSide)];
+    m_diceClusterCenter = activeSim.cluster_center(clampedPhys);
+    const auto cam = activeSim.sample_camera(m_diceAnimProgress);
     m_cinematicCamPos = cam.position;
     m_cinematicCamTarget = cam.target;
     m_cinematicCamFov = cam.fov;
 
     QVariantList list;
-    list.reserve(4);
-    for (int i = 0; i < 4; ++i) {
-        const auto &p = poses[static_cast<std::size_t>(i)];
-        list.append(QVariantMap{
-            {"index", i},
-            {"position", p.position},
-            {"rotation", p.rotation},
-            {"marked", p.marked},
-        });
+    list.reserve(8);
+    for (auto side : {ur::Side::upper, ur::Side::lower}) {
+        const std::size_t sIdx = ur::side_index(side);
+        const bool isActiveSide = (side == m_activeDiceSide);
+        const auto poses = isActiveSide ? m_diceSims[sIdx].sample(clampedPhys)
+                                        : m_diceSims[sIdx].resting_poses();
+        for (int i = 0; i < 4; ++i) {
+            const auto &p = poses[static_cast<std::size_t>(i)];
+            list.append(QVariantMap{
+                {"side", static_cast<int>(sIdx)},
+                {"index", i},
+                {"position", p.position},
+                {"rotation", p.rotation},
+                {"marked", p.marked},
+                {"active", isActiveSide && m_lastRoll.has_value()},
+            });
+        }
     }
     m_dicePoses = list;
     emit dicePosesChanged();
@@ -420,6 +433,8 @@ void MatchController::startVsComputer(int difficultyIndex)
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
     m_sound.setCue(ur::audio::Cue::Opening);
     m_lastRoll.reset();
+    m_activeDiceSide = ur::Side::lower;
+    updateDicePoses(1.0f, 1.0f);
     clearSelection();
     m_hintMessage.clear();
     m_feedbackMessage = QStringLiteral("Cast the four dice to decide who begins the match.");
@@ -453,6 +468,8 @@ void MatchController::startTwoPlayers()
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
     m_sound.setCue(ur::audio::Cue::Opening);
     m_lastRoll.reset();
+    m_activeDiceSide = ur::Side::lower;
+    updateDicePoses(1.0f, 1.0f);
     clearSelection();
     m_hintMessage.clear();
     m_feedbackMessage = QStringLiteral("Opening throw: Light Shell casts first to decide who begins.");
@@ -506,20 +523,45 @@ void MatchController::resumeSavedMatch()
     m_inTitleScreen = false;
     m_rollsInMatch = static_cast<int>(m_record.actions.size());
 
-    // Restore the exact resting dice pose of the last recorded roll!
-    m_lastRoll = m_pos.current_roll;
-    if (!m_lastRoll) {
-        for (auto it = m_record.actions.rbegin(); it != m_record.actions.rend(); ++it) {
-            if (it->kind == ur::ActionKind::Roll) {
-                m_lastRoll = ur::DiceRoll::from_pattern(it->roll_pattern);
-                break;
-            }
+    // Restore each side's resting dice pose from the recorded history.
+    std::array<std::optional<ur::DiceRoll>, 2> lastRollBySide{};
+    std::array<std::size_t, 2> lastRollStep{};
+    std::optional<ur::Side> lastRoller{};
+    ur::Position cursor = m_record.skip_opening_roll_off
+        ? ur::starting_position(m_record.first_roller, m_rules)
+        : ur::initial_position(m_record.first_roller, m_rules);
+    for (std::size_t i = 0; i < m_record.actions.size(); ++i) {
+        const auto &act = m_record.actions[i];
+        if (act.kind == ur::ActionKind::Roll) {
+            const ur::Side roller = cursor.active_side;
+            const auto r = ur::DiceRoll::from_pattern(act.roll_pattern);
+            lastRollBySide[ur::side_index(roller)] = r;
+            lastRollStep[ur::side_index(roller)] = i;
+            lastRoller = roller;
+            cursor = ur::apply_roll(cursor, r, m_rules).next;
+        } else {
+            ur::Move m;
+            m.side = cursor.active_side;
+            m.from = act.from;
+            m.to = act.to;
+            cursor = ur::apply_move(cursor, m, m_rules).next;
         }
     }
-    if (m_lastRoll) {
-        m_diceSim.prepare_throw(*m_lastRoll, 9917 + m_record.actions.size(), m_pos.active_side);
-        updateDicePoses(1.0f, 1.0f);
+    for (auto side : {ur::Side::upper, ur::Side::lower}) {
+        const std::size_t sIdx = ur::side_index(side);
+        if (lastRollBySide[sIdx]) {
+            m_diceSims[sIdx].prepare_throw(*lastRollBySide[sIdx], 9917 + lastRollStep[sIdx], side);
+        } else {
+            const auto preview = (side == ur::Side::lower) ? ur::DiceRoll::from_pattern(0b0101)
+                                                           : ur::DiceRoll::from_pattern(0b1010);
+            m_diceSims[sIdx].prepare_throw(preview, 1928 + sIdx, side);
+        }
     }
+    m_activeDiceSide = lastRoller.value_or(m_pos.active_side);
+    m_lastRoll = m_pos.current_roll;
+    if (!m_lastRoll && lastRoller)
+        m_lastRoll = lastRollBySide[ur::side_index(*lastRoller)];
+    updateDicePoses(1.0f, 1.0f);
 
     clearSelection();
     m_hintMessage.clear();
@@ -583,11 +625,13 @@ void MatchController::rollDice()
     ++m_rollsInMatch;
 
     const std::uint64_t seed = m_rng();
-    m_diceSim.prepare_throw(roll, seed, roller);
-    m_diceSim.prepare_camera(m_userCamPos, m_userCamTarget, m_userCamFov);
-    m_pendingImpacts = m_diceSim.impact_events();
+    m_activeDiceSide = roller;
+    auto &sim = m_diceSims[ur::side_index(roller)];
+    sim.prepare_throw(roll, seed, roller);
+    sim.prepare_camera(m_userCamPos, m_userCamTarget, m_userCamFov);
+    m_pendingImpacts = sim.impact_events();
     m_nextImpactIndex = 0;
-    m_sound.playDiceToss(m_diceClusterCenter.x());
+    m_sound.playDiceToss(sim.cluster_center(0.0f).x());
 
     const bool wantCinematic = !m_reducedMotion
         && (m_diceCameraMode == DiceCamEveryRoll

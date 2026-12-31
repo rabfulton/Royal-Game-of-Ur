@@ -55,6 +55,24 @@ Item {
     readonly property real seatYaw: !match.inTitleScreen && !match.vsComputer
                                     && match.flipBoardTwoPlayer && match.activeSide === 0 ? 180 : 0
     property real flipYawOffset: seatYaw
+    onSeatYawChanged: {
+        turn.stop()
+        if (animateCamera) {
+            turn.from = flipYawOffset
+            turn.to = seatYaw
+            turn.start()
+        } else {
+            flipYawOffset = seatYaw
+        }
+        syncUserAnchor()
+    }
+    NumberAnimation {
+        id: turn
+        target: sceneRoot
+        property: "flipYawOffset"
+        duration: 900
+        easing.type: Easing.InOutCubic
+    }
     function rotateAroundBoard(point: vector3d, degrees: real): vector3d {
         const angle = degrees * Math.PI / 180
         return Qt.vector3d(point.x * Math.cos(angle) + point.z * Math.sin(angle),
@@ -66,7 +84,9 @@ Item {
     readonly property bool animateCamera: !match.reducedMotion && !dragHandler.dragging
                                            && !match.cinematicCameraActive && !titleReelActive
     function finishCameraMotion() {
-        for (const animation of [turn, yaw, pitch, distance, focusMove]) {
+        turn.stop()
+        flipYawOffset = seatYaw
+        for (const animation of [yaw, pitch, distance, focusMove]) {
             if (animation.running)
                 animation.complete()
         }
@@ -74,14 +94,10 @@ Item {
     readonly property bool settling: yaw.running || pitch.running || distance.running
     readonly property bool cameraMoving: turn.running || settling || focusMove.running
     onAnimateCameraChanged: {
-        if (!animateCamera && cameraMoving)
+        if (!animateCamera)
             finishCameraMotion()
     }
 
-    Behavior on flipYawOffset {
-        enabled: sceneRoot.animateCamera
-        NumberAnimation { id: turn; duration: 900; easing.type: Easing.InOutCubic }
-    }
     Behavior on orbitFocus {
         enabled: sceneRoot.animateCamera
         Vector3dAnimation { id: focusMove; duration: 520; easing.type: Easing.OutCubic }
@@ -204,7 +220,6 @@ Item {
         match.updateUserCameraAnchor(rotateAroundBoard(userCameraPos, remaining),
                                      rotateAroundBoard(userCameraTarget, remaining), 38.0)
     }
-    onSeatYawChanged: syncUserAnchor()
     onUserCameraPosChanged: syncUserAnchor()
     onUserCameraTargetChanged: syncUserAnchor()
     Connections {
@@ -620,7 +635,7 @@ Item {
             opacity: 0.52
         }
 
-        // The four independently posed & weighty physically tumbled tetrahedral dice.
+        // Each player keeps a set of four physically tumbled tetrahedral dice on their own side.
         Repeater3D {
             model: sceneRoot.match.dicePoses
             delegate: Node {
@@ -628,7 +643,8 @@ Item {
                 required property var modelData
                 position: modelData.position
 
-                readonly property bool showScoreEffect: sceneRoot.match.diceSettled
+                readonly property bool showScoreEffect: dieNode.modelData.active
+                                                        && sceneRoot.match.diceSettled
                                                         && dieNode.modelData.marked
                                                         && !sceneRoot.match.inTitleScreen
                                                         && (!sceneRoot.match.isRolling
@@ -709,7 +725,7 @@ Item {
                 }
 
                 Model {
-                    objectName: "dice"
+                    objectName: "dice:" + dieNode.modelData.side
                     geometry: dieGeo
                     pickable: true
                     rotation: dieNode.modelData.rotation
@@ -745,7 +761,8 @@ Item {
                                         || (sceneRoot.match.previewIsCapture
                                             && hoveredDisc?.stepNumber === sceneRoot.match.previewTo)
                                         || !!hoverHit?.objectName.startsWith("exit:")
-                                        || (hoverHit?.objectName === "dice" && sceneRoot.match.canRoll)
+                                        || (hoverHit?.objectName === "dice:" + sceneRoot.match.activeSide
+                                            && sceneRoot.match.canRoll)
         property bool pickPending: false
 
         // Coalesce events into one ray cast and sleep while the pointer is still.
@@ -868,7 +885,7 @@ Item {
             } else if (tag.startsWith("square:")) {
                 const parts = tag.split(":")
                 sceneRoot.match.clickSquare(parseInt(parts[1], 10), parseInt(parts[2], 10))
-            } else if (tag === "dice") {
+            } else if (tag.startsWith("dice:")) {
                 if (sceneRoot.match.canRoll)
                     sceneRoot.match.rollDice()
             } else {

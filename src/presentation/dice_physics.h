@@ -61,6 +61,8 @@ public:
     // Exact time-sorted tabletop bounce, rock-settle, and stone-clink events for audio sync.
     std::vector<DieImpactEvent> impact_events() const;
 
+    ur::Side roller() const { return m_roller; }
+
 private:
     struct DieTrack {
         QVector3D start_pos{};
@@ -91,6 +93,8 @@ private:
     QVector3D m_startCluster{};
     QVector3D m_midCluster{};
     QVector3D m_endCluster{};
+    ur::Side m_roller{ur::Side::lower};
+    float m_sideSign{1.0f};
     float m_throwDir{1.0f};
 };
 

@@ -62,15 +62,28 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
     std::uniform_real_distribution<float> u_spin(440.0f, 700.0f);
     std::uniform_real_distribution<float> u_axis(-1.0f, 1.0f);
 
-    // Four clean landing pockets on the weathered table in front of the inlaid bridge.
-    const std::array<QVector3D, 4> base_slots = {
-        QVector3D(-34.0f, kDieRestingY, 82.0f),
-        QVector3D(-4.0f, kDieRestingY, 90.0f),
-        QVector3D(25.0f, kDieRestingY, 80.0f),
-        QVector3D(52.0f, kDieRestingY, 88.0f),
-    };
+    // Four clean landing pockets on each player's side of the inlaid bridge,
+    // between their reserve (-X) and finished stacks (+X), ordered left-to-right from their seat.
+    m_roller = roller;
+    m_sideSign = (roller == ur::Side::lower) ? 1.0f : -1.0f;
+    m_throwDir = m_sideSign;
 
-    m_throwDir = (roller == ur::Side::lower) ? 1.0f : -1.0f;
+    const std::array<QVector3D, 4> lower_slots = {
+        QVector3D(-31.0f, kDieRestingY, 102.0f),
+        QVector3D(-2.0f, kDieRestingY, 108.0f),
+        QVector3D(27.0f, kDieRestingY, 94.0f),
+        QVector3D(56.0f, kDieRestingY, 102.0f),
+    };
+    const std::array<QVector3D, 4> upper_slots = {
+        QVector3D(56.0f, kDieRestingY, -102.0f),
+        QVector3D(27.0f, kDieRestingY, -94.0f),
+        QVector3D(-2.0f, kDieRestingY, -108.0f),
+        QVector3D(-31.0f, kDieRestingY, -102.0f),
+    };
+    const auto &base_slots = (roller == ur::Side::lower) ? lower_slots : upper_slots;
+    // Release all four dice from one cupped hand on the roller's near-left edge,
+    // fanning cleanly through the open corridor between reserve and finished stacks.
+    const float hand_origin_x = (roller == ur::Side::lower) ? -42.0f : 66.0f;
 
     QVector3D sum_start(0, 0, 0), sum_mid(0, 0, 0), sum_end(0, 0, 0);
 
@@ -79,16 +92,18 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
         tr.marked = roll.dice[i];
 
         const float fx = base_slots[i].x() + u_xjit(rng);
-        const float fz = std::clamp(base_slots[i].z() + u_zjit(rng), 72.0f, 102.0f);
+        const float abs_fz = std::clamp(std::abs(base_slots[i].z()) + u_zjit(rng), 84.0f, 116.0f);
+        const float fz = m_sideSign * abs_fz;
         tr.end_pos = QVector3D(fx, kDieRestingY, fz);
 
-        // Generous sweeping toss across the natural cedar planks.
-        const float travel_x = m_throwDir * (98.0f + static_cast<float>(i) * 10.0f + u_xjit(rng));
-        const float travel_z = 38.0f + u_zjit(rng);
+        const float start_x = hand_origin_x + m_throwDir * (static_cast<float>(i) * 8.5f)
+            + u_xjit(rng) * 0.6f;
+        const float travel_x = fx - start_x;
+        const float travel_z = m_sideSign * (94.0f + static_cast<float>(i % 2) * 6.0f + u_zjit(rng));
 
-        tr.start_pos = QVector3D(fx - travel_x, 88.0f + static_cast<float>(i) * 7.0f, fz + travel_z);
-        tr.bounce1_pos = QVector3D(fx - travel_x * 0.44f, kDieRestingY, fz + travel_z * 0.42f);
-        tr.bounce2_pos = QVector3D(fx - travel_x * 0.14f, kDieRestingY, fz + travel_z * 0.12f);
+        tr.start_pos = QVector3D(start_x, 88.0f + static_cast<float>(i) * 7.0f, fz + travel_z);
+        tr.bounce1_pos = QVector3D(fx - travel_x * 0.44f, kDieRestingY, fz + travel_z * 0.44f);
+        tr.bounce2_pos = QVector3D(fx - travel_x * 0.14f, kDieRestingY, fz + travel_z * 0.13f);
 
         tr.toss_arc_y = 24.0f + static_cast<float>(i % 2) * 6.0f;
         tr.peak2_y = 24.0f + std::abs(u_xjit(rng)) * 1.2f;
@@ -107,7 +122,7 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
         tr.spin_axis = axis.normalized();
 
         // Horizontal rocking axis perpendicular to travel for realistic tetrahedral tip-settle.
-        QVector3D rock(-travel_z, 0.0f, travel_x);
+        QVector3D rock(-travel_z, 0.0f, -travel_x);
         if (rock.lengthSquared() < 0.01f)
             rock = QVector3D(1.0f, 0.0f, 0.0f);
         tr.rock_axis = rock.normalized();
@@ -237,23 +252,28 @@ CameraShotFrame DiceThrowSimulation::sample_camera(float s) const
     const float envOut = 1.0f - smootherstep(0.82f, 1.00f, u);
     const float env = envIn * envOut;
 
-    // Continuous unbroken sweeping orbit around the tumbling dice (~48 deg curved jib arc!).
+    // Continuous unbroken sweeping orbit around the tumbling dice (~52 deg curved jib arc).
     // Uses a smooth decelerating power curve so the sweep glides boldly through the bounces
     // and slows naturally into a gentle breathing drift while reading the settled tips.
     const float orbitProg = 1.0f - std::pow(1.0f - u, 2.15f);
-    const float yawStart = -m_throwDir * 30.0f;
-    const float yawEnd = m_throwDir * 22.0f;
     // Keep the close-up on the viewer's side, including when they orbit manually.
     // Pick a single heading for the entire arc so it stays continuous across +/-180.
-    const bool acrossBoard = userOffset.z() < 0.0f;
-    const float heading = acrossBoard ? std::copysign(180.0f, userYaw) : 0.0f;
+    const float viewerSign = (userOffset.z() >= 0.0f) ? 1.0f : -1.0f;
+    const bool acrossBoard = (viewerSign * m_sideSign) < 0.0f;
+    const float sweepSign = viewerSign * m_throwDir;
+    const float yawStart = -sweepSign * 30.0f;
+    const float yawEnd = sweepSign * 22.0f;
+    const float heading = (viewerSign < 0.0f) ? std::copysign(180.0f, userYaw) : 0.0f;
     const float heroYaw = heading + lerp_f(yawStart, yawEnd, orbitProg);
     const float yawDeg = lerp_f(userYaw, heroYaw, env);
 
     // From the opposite seat the camera needs to see over the raised board rim.
+    // From an overhead view, keep the swoop gentler so the dive is not jarring.
     const float craneCurve = smootherstep(0.20f, 0.76f, u);
-    const float heroPitch = acrossBoard ? lerp_f(50.0f, 57.0f, craneCurve)
-                                       : lerp_f(11.0f, 40.0f, craneCurve);
+    const float overheadBlend = smootherstep(55.0f, 84.0f, userPitch);
+    const float sameSidePitch = lerp_f(lerp_f(11.0f, 42.0f, overheadBlend),
+                                       lerp_f(40.0f, 57.0f, overheadBlend), craneCurve);
+    const float heroPitch = acrossBoard ? lerp_f(50.0f, 57.0f, craneCurve) : sameSidePitch;
     const float pitchDeg = lerp_f(userPitch, heroPitch, env);
 
     // Gentle telephoto push-in during the orbit (188 mm -> 146 mm).
@@ -261,8 +281,9 @@ CameraShotFrame DiceThrowSimulation::sample_camera(float s) const
     const float dist = lerp_f(userDist, heroDist, env);
 
     // Smooth single-arc focal target gliding from bounce zone to exact settled cluster center.
-    const QVector3D focusStart(m_midCluster.x(), 14.0f, m_midCluster.z() - 8.0f);
-    const QVector3D focusEnd(m_endCluster.x() + 2.0f, 7.0f, m_endCluster.z() - 2.0f);
+    const QVector3D focusStart(m_midCluster.x(), 14.0f, m_midCluster.z() - 8.0f * m_sideSign);
+    const QVector3D focusEnd(m_endCluster.x() + 2.0f * m_sideSign, 7.0f,
+                             m_endCluster.z() - 2.0f * m_sideSign);
     const QVector3D heroFocus = lerp_vec(focusStart, focusEnd, smootherstep(0.08f, 0.68f, u));
     const QVector3D focus = lerp_vec(m_userCamTarget, heroFocus, env);
 

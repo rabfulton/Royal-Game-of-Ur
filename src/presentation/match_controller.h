@@ -301,7 +301,8 @@ private:
 
     std::mt19937_64 m_rng;
     ur::audio::SoundEngine m_sound;
-    ur::presentation::DiceThrowSimulation m_diceSim;
+    std::array<ur::presentation::DiceThrowSimulation, 2> m_diceSims;
+    ur::Side m_activeDiceSide{ur::Side::lower};
     std::vector<ur::presentation::DieImpactEvent> m_pendingImpacts;
     std::size_t m_nextImpactIndex{0};
     QVariantList m_dicePoses;
