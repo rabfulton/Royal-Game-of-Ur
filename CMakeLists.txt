@@ -1,0 +1,135 @@
+cmake_minimum_required(VERSION 3.22)
+project(RoyalGameOfUr VERSION 0.1.0 LANGUAGES CXX)
+
+include(CTest)
+option(UR_BUILD_APP "Build the Qt Quick 3D application" ON)
+
+add_library(ur_core STATIC
+    src/core/board.cpp
+    src/core/rules.cpp
+    src/core/replay.cpp
+)
+target_include_directories(ur_core PUBLIC src/core)
+target_compile_features(ur_core PUBLIC cxx_std_20)
+
+add_library(ur_ai STATIC
+    src/ai/ai.cpp
+)
+target_include_directories(ur_ai PUBLIC src/ai)
+target_link_libraries(ur_ai PUBLIC ur_core)
+target_compile_features(ur_ai PUBLIC cxx_std_20)
+
+if(BUILD_TESTING)
+    add_executable(board_test tests/board_test.cpp)
+    target_link_libraries(board_test PRIVATE ur_core)
+    add_test(NAME board COMMAND board_test)
+
+    add_executable(rules_test tests/rules_test.cpp)
+    target_link_libraries(rules_test PRIVATE ur_core)
+    add_test(NAME rules COMMAND rules_test)
+
+    add_executable(ai_test tests/ai_test.cpp)
+    target_link_libraries(ai_test PRIVATE ur_ai)
+    add_test(NAME ai COMMAND ai_test)
+endif()
+
+if(NOT UR_BUILD_APP)
+    return()
+endif()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Quick3D Multimedia)
+qt_standard_project_setup(REQUIRES 6.8)
+qt_add_executable(royal-game-of-ur WIN32 src/main.cpp)
+set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(qml/BoardScene.qml PROPERTIES QT_RESOURCE_ALIAS BoardScene.qml)
+set_source_files_properties(qml/MesopotamiaBackdrop.qml PROPERTIES QT_RESOURCE_ALIAS MesopotamiaBackdrop.qml)
+set_source_files_properties(qml/HudOverlay.qml PROPERTIES QT_RESOURCE_ALIAS HudOverlay.qml)
+set_source_files_properties(qml/TitleOverlay.qml PROPERTIES QT_RESOURCE_ALIAS TitleOverlay.qml)
+set_source_files_properties(qml/RulesModal.qml PROPERTIES QT_RESOURCE_ALIAS RulesModal.qml)
+
+qt_add_qml_module(royal-game-of-ur
+    URI RoyalGameOfUr
+    DEPENDENCIES QtQuick3D
+    SOURCES
+        src/geometry.cpp
+        src/geometry.h
+        src/audio/sound_engine.cpp
+        src/audio/sound_engine.h
+        src/presentation/dice_physics.cpp
+        src/presentation/dice_physics.h
+        src/presentation/match_controller.cpp
+        src/presentation/match_controller.h
+    QML_FILES
+        qml/Main.qml
+        qml/BoardScene.qml
+        qml/MesopotamiaBackdrop.qml
+        qml/HudOverlay.qml
+        qml/TitleOverlay.qml
+        qml/RulesModal.qml
+)
+target_include_directories(royal-game-of-ur PRIVATE src src/audio src/presentation)
+
+# Only exported GLBs are needed on the build host. Blender stays on the artist's machine.
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+set(model_dir "${CMAKE_CURRENT_BINARY_DIR}/models")
+set(model_files Board.bin Die.bin Counter.bin SkyDome.bin Oiledtimber.png Rivershell.png Lapis.png
+                Redlimestone.png Paletips.png Darkstone.png)
+list(TRANSFORM model_files PREPEND "${model_dir}/")
+add_custom_command(
+    OUTPUT ${model_files}
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_models.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/models" "${model_dir}"
+    DEPENDS tools/pack_models.py assets/models/Board.glb assets/models/Die.glb assets/models/Counter.glb assets/models/SkyDome.glb
+    VERBATIM
+)
+qt_add_resources(royal-game-of-ur models PREFIX "/models" BASE "${model_dir}" FILES ${model_files})
+
+set(texture_files
+    assets/textures/Backdrop_courtyard.jpg
+    assets/textures/Backdrop_river_terrace.jpg
+    assets/textures/Backdrop_dusk.jpg
+    assets/textures/Backdrop_lamplit.jpg
+    assets/textures/Darkstone_normal.png
+    assets/textures/Darkstone_roughness.png
+    assets/textures/DieGlow.png
+    assets/textures/Lapis_normal.png
+    assets/textures/Lapis_roughness.png
+    assets/textures/Lapis_worn.png
+    assets/textures/Oiledtimber_normal.png
+    assets/textures/Oiledtimber_roughness.png
+    assets/textures/Oiledtimber_worn.png
+    assets/textures/Paletips_normal.png
+    assets/textures/Paletips_roughness.png
+    assets/textures/Redlimestone_normal.png
+    assets/textures/Redlimestone_roughness.png
+    assets/textures/Redlimestone_worn.png
+    assets/textures/Rivershell_normal.png
+    assets/textures/Rivershell_roughness.png
+    assets/textures/Rivershell_worn.png
+    assets/textures/Table_albedo.png
+    assets/textures/Table_normal.png
+    assets/textures/Table_roughness.png
+)
+qt_add_resources(royal-game-of-ur textures PREFIX "/textures" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/textures" FILES ${texture_files})
+target_link_libraries(royal-game-of-ur PRIVATE ur_core ur_ai Qt6::Quick Qt6::Quick3D Qt6::Multimedia)
+
+if(BUILD_TESTING)
+    add_executable(controller_test
+        tests/controller_test.cpp
+        src/audio/sound_engine.cpp
+        src/presentation/dice_physics.cpp
+        src/presentation/match_controller.cpp
+    )
+    target_include_directories(controller_test PRIVATE src/audio src/presentation)
+    target_link_libraries(controller_test PRIVATE ur_core ur_ai Qt6::Gui Qt6::Qml Qt6::Multimedia)
+    add_test(NAME controller COMMAND controller_test)
+endif()
+
+install(TARGETS royal-game-of-ur RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(WIN32)
+    qt_generate_deploy_qml_app_script(
+        TARGET royal-game-of-ur
+        OUTPUT_SCRIPT deploy_script
+    )
+    install(SCRIPT ${deploy_script})
+endif()

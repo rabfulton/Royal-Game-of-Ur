@@ -1,0 +1,62 @@
+name: Windows x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          modules: 'qtshadertools qtquicktimeline qtquick3d qtmultimedia'
+
+      - name: Configure for MSVC
+        run: cmake -S . -B build -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test the board
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Stage the executable, QML imports and Qt runtime
+        run: cmake --install build --config Release --prefix stage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: royal-game-of-ur-windows-x64
+          path: stage/
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      # No checkout or Qt installation. Only the downloaded files are available.
+      - uses: actions/download-artifact@v6
+        with:
+          name: royal-game-of-ur-windows-x64
+          path: package
+      - name: Launch the packaged scene with Direct3D WARP
+        shell: pwsh
+        env:
+          QSG_RHI_BACKEND: d3d11
+          QSG_RHI_PREFER_SOFTWARE_RENDERER: '1'
+        run: |
+          $process = Start-Process -FilePath .\package\bin\royal-game-of-ur.exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill()
+            throw 'The packaged application timed out.'
+          }
+          if ($process.ExitCode -ne 0) {
+            throw "The packaged application exited with code $($process.ExitCode)."
+          }

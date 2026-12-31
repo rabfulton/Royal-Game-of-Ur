@@ -1,0 +1,397 @@
+#include "sound_engine.h"
+
+#include <QAudioDevice>
+#include <QAudioFormat>
+#include <QMediaDevices>
+
+#include <algorithm>
+#include <cmath>
+
+namespace ur::audio {
+
+namespace {
+
+constexpr float kTwoPi = 6.28318530717958647692f;
+
+inline float next_noise(std::uint32_t &state) noexcept
+{
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return static_cast<float>(static_cast<std::int32_t>(state)) * (1.0f / 2147483648.0f);
+}
+
+} // namespace
+
+SoundEngine::SynthDevice::SynthDevice(SoundEngine *owner)
+    : QIODevice(owner), m_owner(owner)
+{
+    open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+}
+
+qint64 SoundEngine::SynthDevice::readData(char *data, qint64 maxlen)
+{
+    const int frames = static_cast<int>(maxlen / (2 * static_cast<qint64>(sizeof(std::int16_t))));
+    if (frames <= 0)
+        return 0;
+    m_owner->renderStereoInt16(reinterpret_cast<std::int16_t *>(data), frames);
+    return static_cast<qint64>(frames) * 2 * static_cast<qint64>(sizeof(std::int16_t));
+}
+
+SoundEngine::SoundEngine(QObject *parent)
+    : QObject(parent)
+    , m_rng(std::random_device{}())
+{
+    const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
+    if (dev.isNull())
+        return;
+
+    QAudioFormat fmt;
+    fmt.setSampleRate(kSampleRate);
+    fmt.setChannelCount(2);
+    fmt.setSampleFormat(QAudioFormat::Int16);
+    if (!dev.isFormatSupported(fmt))
+        return;
+
+    m_device = std::make_unique<SynthDevice>(this);
+    m_sink = std::make_unique<QAudioSink>(dev, fmt, this);
+    m_sink->setBufferSize(kSampleRate * 2 * static_cast<int>(sizeof(std::int16_t)) / 30);
+    m_sink->start(m_device.get());
+    m_available = (m_sink->error() == QAudio::NoError);
+}
+
+SoundEngine::~SoundEngine()
+{
+    if (m_sink)
+        m_sink->stop();
+}
+
+void SoundEngine::setEffectsVolume(float volume)
+{
+    m_volume.store(std::clamp(volume, 0.0f, 1.0f));
+}
+
+void SoundEngine::setMuted(bool muted)
+{
+    m_muted.store(muted);
+}
+
+void SoundEngine::computePan(float worldX, float &panL, float &panR)
+{
+    const float pan = std::clamp(worldX / 220.0f, -0.60f, 0.60f);
+    const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
+    panL = std::cos(angle);
+    panR = std::sin(angle);
+}
+
+void SoundEngine::configureMode(Mode &m, float freqHz, float decaySeconds, float gain) const
+{
+    const float w = kTwoPi * std::clamp(freqHz, 45.0f, 15000.0f) / static_cast<float>(kSampleRate);
+    const float r = std::exp(-6.907755f / std::max(0.0015f, decaySeconds * static_cast<float>(kSampleRate)));
+    m.re = 0.0f;
+    m.im = 1.0f;
+    m.rot_re = r * std::cos(w);
+    m.rot_im = r * std::sin(w);
+    m.gain = gain;
+}
+
+void SoundEngine::spawnVoice(const ModalVoice &voice)
+{
+    if (!m_available || m_muted.load())
+        return;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    int slot = -1;
+    int lowestRem = 1 << 30;
+    for (int i = 0; i < kMaxVoices; ++i) {
+        if (!m_voices[static_cast<std::size_t>(i)].active) {
+            slot = i;
+            break;
+        }
+        if (m_voices[static_cast<std::size_t>(i)].remaining_samples < lowestRem) {
+            lowestRem = m_voices[static_cast<std::size_t>(i)].remaining_samples;
+            slot = i;
+        }
+    }
+    if (slot >= 0) {
+        m_voices[static_cast<std::size_t>(slot)] = voice;
+        m_voices[static_cast<std::size_t>(slot)].active = true;
+    }
+}
+
+void SoundEngine::playDiceToss(float worldX)
+{
+    // Organic sound of four carved stone tetrahedra clicking in a cupped hand as they release.
+    std::uniform_real_distribution<float> uDelay(0.0f, 0.022f);
+    std::uniform_real_distribution<float> uPitch(0.90f, 1.12f);
+
+    for (int k = 0; k < 3; ++k) {
+        ModalVoice v;
+        computePan(worldX - 45.0f + k * 14.0f, v.pan_l, v.pan_r);
+        v.delay_samples = static_cast<int>((0.012f * k + uDelay(m_rng)) * kSampleRate);
+        const float p = uPitch(m_rng);
+        // Ultra-dry stone-on-stone brush (4-7 ms decay -> crisp bone/shale rattle, zero ping!).
+        v.mode_count = 4;
+        configureMode(v.modes[0], 1950.0f * p, 0.007f, 0.08f);
+        configureMode(v.modes[1], 3240.0f * p, 0.0055f, 0.09f);
+        configureMode(v.modes[2], 4780.0f * p, 0.0042f, 0.07f);
+        configureMode(v.modes[3], 6410.0f * p, 0.0032f, 0.05f);
+        v.noise_amp = 0.14f;
+        v.noise_decay = std::exp(-1.0f / (0.0022f * kSampleRate));
+        v.noise_alpha = 0.55f;
+        v.remaining_samples = static_cast<int>(0.035f * kSampleRate);
+        spawnVoice(v);
+    }
+}
+
+void SoundEngine::playDiceImpact(float intensity, float worldX, float pitchScale, bool isRockSettle)
+{
+    const float amp = std::clamp(intensity, 0.04f, 1.0f);
+    std::uniform_real_distribution<float> uJitter(0.92f, 1.09f);
+    std::uniform_real_distribution<float> uSubDelay(0.006f, 0.015f);
+
+    // Real tetrahedral dice hit wood with a crisp multi-edge chatter ("tik-tak-tuck")
+    // as vertices and flat edges slap down within 6-16 ms of each other!
+    const int subHits = isRockSettle ? 2 : (amp > 0.45f ? 3 : 2);
+
+    float accumDelay = 0.0f;
+    for (int sub = 0; sub < subHits; ++sub) {
+        const float subGain = (sub == 0) ? 1.0f : (sub == 1 ? 0.56f : 0.28f);
+        const float sAmp = amp * subGain;
+        const float jStone = pitchScale * uJitter(m_rng) * (1.0f + sub * 0.05f);
+        const float jWood = uJitter(m_rng);
+
+        ModalVoice v;
+        computePan(worldX + static_cast<float>(sub) * 4.0f, v.pan_l, v.pan_r);
+        v.delay_samples = static_cast<int>(accumDelay * kSampleRate);
+
+        // Heavily damped wooden tabletop thump (low-Q, dry 18-48 ms -> woody, NOT tonal!)
+        // + ultra-dry inharmonic shale stone clack (3-9 ms decay -> earthy stone, NEVER beepy!).
+        const float woodBody = sAmp * (isRockSettle ? 0.34f : 0.85f);
+        const float stoneClack = sAmp * (isRockSettle ? 0.55f : 0.72f);
+
+        v.mode_count = 8;
+        configureMode(v.modes[0], 128.0f * jWood, 0.048f, 0.30f * woodBody);
+        configureMode(v.modes[1], 242.0f * jWood, 0.032f, 0.24f * woodBody);
+        configureMode(v.modes[2], 418.0f * jWood, 0.020f, 0.18f * woodBody);
+        configureMode(v.modes[3], 760.0f * jWood, 0.013f, 0.13f * woodBody);
+
+        // Dry, clustered inharmonic stone/bone impact modes (very fast decay = crisp realistic clack).
+        configureMode(v.modes[4], 1580.0f * jStone, 0.0090f, 0.21f * stoneClack);
+        configureMode(v.modes[5], 2710.0f * jStone, 0.0068f, 0.24f * stoneClack);
+        configureMode(v.modes[6], 4190.0f * jStone, 0.0050f, 0.19f * stoneClack);
+        configureMode(v.modes[7], 6280.0f * jStone, 0.0036f, 0.14f * stoneClack);
+
+        // Broadband sculpted contact crack (short crisp impulse makes wood/stone feel solid!).
+        v.noise_amp = sAmp * (isRockSettle ? 0.24f : 0.58f);
+        v.noise_decay = std::exp(-1.0f / ((isRockSettle ? 0.0014f : 0.0024f) * kSampleRate));
+        v.noise_alpha = isRockSettle ? 0.58f : 0.46f;
+        v.remaining_samples = static_cast<int>(0.075f * kSampleRate);
+        spawnVoice(v);
+
+        accumDelay += uSubDelay(m_rng);
+    }
+
+    // Subtle courtyard/tabletop early reflection (12 ms slap, opposite stereo ear) for natural space!
+    if (amp > 0.30f && !isRockSettle) {
+        ModalVoice refl;
+        computePan(-worldX * 0.6f, refl.pan_l, refl.pan_r);
+        refl.delay_samples = static_cast<int>(0.013f * kSampleRate);
+        refl.mode_count = 3;
+        configureMode(refl.modes[0], 290.0f, 0.042f, 0.06f * amp);
+        configureMode(refl.modes[1], 1450.0f, 0.010f, 0.05f * amp);
+        configureMode(refl.modes[2], 3120.0f, 0.006f, 0.04f * amp);
+        refl.noise_amp = 0.09f * amp;
+        refl.noise_decay = std::exp(-1.0f / (0.0022f * kSampleRate));
+        refl.noise_alpha = 0.35f;
+        refl.remaining_samples = static_cast<int>(0.06f * kSampleRate);
+        spawnVoice(refl);
+    }
+}
+
+void SoundEngine::playDiceClink(float intensity, float worldX)
+{
+    const float amp = std::clamp(intensity, 0.05f, 0.9f);
+    std::uniform_real_distribution<float> jitter(0.92f, 1.09f);
+    const float j = jitter(m_rng);
+
+    // Dry stone-on-stone click (short 4-9 ms decay -> authentic shale clack, not glass/metal).
+    ModalVoice v;
+    computePan(worldX, v.pan_l, v.pan_r);
+    v.mode_count = 4;
+    configureMode(v.modes[0], 2420.0f * j, 0.0085f, 0.24f * amp);
+    configureMode(v.modes[1], 3890.0f * j, 0.0060f, 0.26f * amp);
+    configureMode(v.modes[2], 5610.0f * j, 0.0044f, 0.20f * amp);
+    configureMode(v.modes[3], 7480.0f * j, 0.0032f, 0.14f * amp);
+    v.noise_amp = amp * 0.38f;
+    v.noise_decay = std::exp(-1.0f / (0.0014f * kSampleRate));
+    v.noise_alpha = 0.68f;
+    v.remaining_samples = static_cast<int>(0.032f * kSampleRate);
+    spawnVoice(v);
+}
+
+void SoundEngine::playCounterSelect(float worldX)
+{
+    ModalVoice v;
+    computePan(worldX, v.pan_l, v.pan_r);
+    v.mode_count = 4;
+    configureMode(v.modes[0], 340.0f, 0.022f, 0.10f);
+    configureMode(v.modes[1], 1680.0f, 0.010f, 0.14f);
+    configureMode(v.modes[2], 3040.0f, 0.0065f, 0.10f);
+    configureMode(v.modes[3], 4720.0f, 0.0045f, 0.06f);
+    v.noise_amp = 0.14f;
+    v.noise_decay = std::exp(-1.0f / (0.0016f * kSampleRate));
+    v.noise_alpha = 0.48f;
+    v.remaining_samples = static_cast<int>(0.045f * kSampleRate);
+    spawnVoice(v);
+}
+
+void SoundEngine::playCounterSlide(float worldX)
+{
+    // Subtle shell disc gliding lightly over inlaid shell plaque.
+    ModalVoice v;
+    computePan(worldX, v.pan_l, v.pan_r);
+    v.mode_count = 2;
+    configureMode(v.modes[0], 1380.0f, 0.012f, 0.025f);
+    configureMode(v.modes[1], 2620.0f, 0.008f, 0.018f);
+    v.noise_amp = 0.075f;
+    v.noise_decay = std::exp(-1.0f / (0.048f * kSampleRate));
+    v.noise_alpha = 0.28f;
+    v.remaining_samples = static_cast<int>(0.12f * kSampleRate);
+    spawnVoice(v);
+}
+
+void SoundEngine::playCounterPlace(float worldX, bool isCapture, bool isRosette, bool isFinish)
+{
+    std::uniform_real_distribution<float> jitter(0.95f, 1.05f);
+    const float j = jitter(m_rng);
+
+    // 1. Hollow inlaid wooden Ur box + polished shell counter landing knock.
+    ModalVoice place;
+    computePan(worldX, place.pan_l, place.pan_r);
+    place.delay_samples = static_cast<int>(0.19f * kSampleRate);
+    place.mode_count = 6;
+    const float boxFreq = isFinish ? 142.0f : 210.0f;
+    configureMode(place.modes[0], boxFreq * j, 0.068f, 0.30f);
+    configureMode(place.modes[1], (boxFreq * 1.82f) * j, 0.044f, 0.20f);
+    configureMode(place.modes[2], 690.0f * j, 0.024f, 0.13f);
+    configureMode(place.modes[3], 1880.0f * j, 0.011f, 0.20f);
+    configureMode(place.modes[4], 3240.0f * j, 0.007f, 0.15f);
+    configureMode(place.modes[5], 5050.0f * j, 0.005f, 0.09f);
+    place.noise_amp = 0.34f;
+    place.noise_decay = std::exp(-1.0f / (0.0022f * kSampleRate));
+    place.noise_alpha = 0.45f;
+    place.remaining_samples = static_cast<int>(0.11f * kSampleRate);
+    spawnVoice(place);
+
+    // 2. Capture: crisp stone knock + defeated counter landing back on the wooden reserve tray.
+    if (isCapture) {
+        ModalVoice knock;
+        computePan(worldX, knock.pan_l, knock.pan_r);
+        knock.delay_samples = static_cast<int>(0.17f * kSampleRate);
+        knock.mode_count = 4;
+        configureMode(knock.modes[0], 2450.0f * j, 0.011f, 0.30f);
+        configureMode(knock.modes[1], 3920.0f * j, 0.0075f, 0.24f);
+        configureMode(knock.modes[2], 5740.0f * j, 0.0050f, 0.16f);
+        configureMode(knock.modes[3], 280.0f * j, 0.040f, 0.20f);
+        knock.noise_amp = 0.42f;
+        knock.noise_decay = std::exp(-1.0f / (0.0020f * kSampleRate));
+        knock.noise_alpha = 0.55f;
+        knock.remaining_samples = static_cast<int>(0.08f * kSampleRate);
+        spawnVoice(knock);
+
+        ModalVoice retreat;
+        computePan(-110.0f, retreat.pan_l, retreat.pan_r);
+        retreat.delay_samples = static_cast<int>(0.36f * kSampleRate);
+        retreat.mode_count = 4;
+        configureMode(retreat.modes[0], 160.0f, 0.052f, 0.22f);
+        configureMode(retreat.modes[1], 380.0f, 0.032f, 0.14f);
+        configureMode(retreat.modes[2], 2050.0f, 0.009f, 0.14f);
+        configureMode(retreat.modes[3], 3520.0f, 0.006f, 0.09f);
+        retreat.noise_amp = 0.24f;
+        retreat.noise_decay = std::exp(-1.0f / (0.0022f * kSampleRate));
+        retreat.noise_alpha = 0.40f;
+        retreat.remaining_samples = static_cast<int>(0.09f * kSampleRate);
+        spawnVoice(retreat);
+    }
+
+    // 3. Rosette: understated ancient harmonic shimmer (warm natural fifth + octave overtone).
+    if (isRosette) {
+        ModalVoice chime;
+        computePan(worldX, chime.pan_l, chime.pan_r);
+        chime.delay_samples = static_cast<int>(0.21f * kSampleRate);
+        chime.mode_count = 4;
+        configureMode(chime.modes[0], 528.0f, 0.65f, 0.085f);
+        configureMode(chime.modes[1], 792.0f, 0.52f, 0.060f);
+        configureMode(chime.modes[2], 1056.0f, 0.38f, 0.038f);
+        configureMode(chime.modes[3], 1584.0f, 0.26f, 0.020f);
+        chime.remaining_samples = static_cast<int>(0.78f * kSampleRate);
+        spawnVoice(chime);
+    }
+}
+
+void SoundEngine::playBlocked(float worldX)
+{
+    ModalVoice v;
+    computePan(worldX, v.pan_l, v.pan_r);
+    v.mode_count = 3;
+    configureMode(v.modes[0], 132.0f, 0.042f, 0.20f);
+    configureMode(v.modes[1], 225.0f, 0.028f, 0.12f);
+    configureMode(v.modes[2], 380.0f, 0.015f, 0.06f);
+    v.noise_amp = 0.10f;
+    v.noise_decay = std::exp(-1.0f / (0.0032f * kSampleRate));
+    v.noise_alpha = 0.16f;
+    v.remaining_samples = static_cast<int>(0.07f * kSampleRate);
+    spawnVoice(v);
+}
+
+void SoundEngine::renderStereoInt16(std::int16_t *out, int frames)
+{
+    const float master = m_muted.load() ? 0.0f : m_volume.load();
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    for (int f = 0; f < frames; ++f) {
+        float sumL = 0.0f;
+        float sumR = 0.0f;
+
+        for (auto &v : m_voices) {
+            if (!v.active)
+                continue;
+            if (v.delay_samples > 0) {
+                --v.delay_samples;
+                continue;
+            }
+
+            float sample = 0.0f;
+            for (int m = 0; m < v.mode_count; ++m) {
+                Mode &mode = v.modes[static_cast<std::size_t>(m)];
+                const float next_re = mode.re * mode.rot_re - mode.im * mode.rot_im;
+                const float next_im = mode.re * mode.rot_im + mode.im * mode.rot_re;
+                mode.re = next_re;
+                mode.im = next_im;
+                sample += next_re * mode.gain;
+            }
+
+            if (v.noise_amp > 0.0002f) {
+                const float w = next_noise(m_noiseState);
+                v.noise_lp += v.noise_alpha * (w - v.noise_lp);
+                const float hp = v.noise_lp - v.noise_hp_prev;
+                v.noise_hp_prev = v.noise_lp * 0.82f;
+                sample += hp * v.noise_amp;
+                v.noise_amp *= v.noise_decay;
+            }
+
+            sumL += sample * v.pan_l;
+            sumR += sample * v.pan_r;
+
+            if (--v.remaining_samples <= 0)
+                v.active = false;
+        }
+
+        const float outL = std::tanh(sumL * master * 1.25f);
+        const float outR = std::tanh(sumR * master * 1.25f);
+        out[2 * f] = static_cast<std::int16_t>(outL * 32000.0f);
+        out[2 * f + 1] = static_cast<std::int16_t>(outR * 32000.0f);
+    }
+}
+
+} // namespace ur::audio

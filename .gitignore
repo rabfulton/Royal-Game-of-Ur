@@ -1,0 +1,44 @@
+# Build and staging directories
+/build*/
+/stage/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# Temporary and local scratch files
+/temp/
+/tmp/
+*.tmp
+*.bak
+*.orig
+*.log
+
+# Python / tooling caches
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.venv/
+
+# Blender local working / backup files (exported GLBs in assets/models/ stay tracked)
+*.blend
+*.blend1
+*.blend2
+
+# Qt Creator / IDE / Editor files
+*.user
+*.user.*
+*.autosave
+.cache/
+.clangd/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini
