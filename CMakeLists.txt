@@ -53,6 +53,13 @@ endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Quick3D Multimedia)
 qt_standard_project_setup(REQUIRES 6.8)
 qt_add_executable(royal-game-of-ur WIN32 src/main.cpp src/capture.cpp)
+option(UR_INTEL_PROFILE "Enable the offscreen Intel Vulkan profiling command" OFF)
+if(UR_INTEL_PROFILE)
+    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+    target_sources(royal-game-of-ur PRIVATE tools/profile_intel.cpp)
+    target_link_libraries(royal-game-of-ur PRIVATE Qt6::GuiPrivate)
+    target_compile_definitions(royal-game-of-ur PRIVATE UR_INTEL_PROFILE)
+endif()
 set(music_dir "${CMAKE_CURRENT_SOURCE_DIR}/assets/music")
 set(music_files courtyard.wav opening.wav crossing.wav homeward.wav victory.wav cast.wav)
 list(TRANSFORM music_files PREPEND "${music_dir}/")
@@ -179,6 +186,14 @@ if(BUILD_TESTING)
     target_link_libraries(controller_test PRIVATE ur_core ur_ai Qt6::Gui Qt6::Qml Qt6::Multimedia)
     add_test(NAME controller COMMAND controller_test)
     set_tests_properties(controller PROPERTIES ENVIRONMENT "UR_NO_AUDIO=1")
+
+    add_executable(geometry_test
+        tests/geometry_test.cpp
+        src/geometry.cpp
+    )
+    target_include_directories(geometry_test PRIVATE src)
+    target_link_libraries(geometry_test PRIVATE Qt6::Quick3D)
+    add_test(NAME geometry COMMAND geometry_test)
 
     find_package(Qt6QuickTest QUIET)
     if(TARGET Qt6::QuickTest AND TARGET Qt6::qmltestrunner)

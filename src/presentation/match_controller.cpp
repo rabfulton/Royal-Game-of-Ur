@@ -214,6 +214,15 @@ void MatchController::syncCountersFromPosition()
     refreshCounterSelectability();
 }
 
+QVariantMap MatchController::moveTarget(const ur::Move &move) const
+{
+    const auto target = move.finishes_piece
+        ? exitBeaconWorldPos(static_cast<int>(ur::side_index(move.side)))
+        : counterWorldPos(move.side, move.to, 0);
+    return {{"position", target}, {"capture", move.captures},
+            {"rosette", move.lands_on_rosette}, {"exit", move.finishes_piece}};
+}
+
 void MatchController::refreshCounterSelectability()
 {
     auto &items = m_counters.items();
@@ -226,13 +235,8 @@ void MatchController::refreshCounterSelectability()
         const auto move = std::find_if(moves.begin(), moves.end(), [&](const ur::Move &m) {
             return m.side == item.side && m.from == item.step;
         });
-        if (move != moves.end()) {
-            const auto target = move->finishes_piece
-                ? exitBeaconWorldPos(static_cast<int>(ur::side_index(item.side)))
-                : counterWorldPos(item.side, move->to, 0);
-            item.moveTarget = {{"position", target}, {"capture", move->captures},
-                               {"rosette", move->lands_on_rosette}, {"exit", move->finishes_piece}};
-        }
+        if (move != moves.end())
+            item.moveTarget = moveTarget(*move);
         item.selected = allowSelect && item.id == m_selectedPieceId;
         item.hinted = item.selected && item.step == m_hintedFrom;
         const int slot = item.step == m_rules.exit_step() ? item.finishIndex : item.slot;
@@ -443,6 +447,7 @@ void MatchController::setShowRouteHints(bool enabled)
 void MatchController::startVsComputer(int difficultyIndex)
 {
     ++m_matchGeneration;
+    clearAiPreview();
     resetMove();
     m_aiThinking = false;
     m_isRolling = false;
@@ -481,6 +486,7 @@ void MatchController::startVsComputer(int difficultyIndex)
 void MatchController::startTwoPlayers()
 {
     ++m_matchGeneration;
+    clearAiPreview();
     resetMove();
     m_aiThinking = false;
     m_isRolling = false;
@@ -538,6 +544,7 @@ void MatchController::resumeSavedMatch()
     }
 
     ++m_matchGeneration;
+    clearAiPreview();
     resetMove();
     m_aiThinking = false;
     m_isRolling = false;
@@ -611,6 +618,7 @@ void MatchController::resumeSavedMatch()
 void MatchController::returnToTitle()
 {
     ++m_matchGeneration;
+    clearAiPreview();
     m_aiThinking = false;
     m_inTitleScreen = true;
     if (m_isRolling)
@@ -686,8 +694,8 @@ void MatchController::stepDiceFrame(float dtSeconds)
 {
     if (!m_isRolling)
         return;
-    // Clamp dt so window drags/hitches never cause giant jumps, while staying 100% VSync-locked!
-    const float dt = std::clamp(dtSeconds, 0.0f, 0.05f);
+    // Keep the roll on time below 20 fps. Only discard stalls such as a window drag.
+    const float dt = std::clamp(dtSeconds, 0.0f, 0.15f);
     m_diceElapsedSec += dt;
     const float shotS = std::clamp(m_diceElapsedSec / std::max(0.05f, m_diceAnimDurationSec),
                                    0.0f, 1.0f);
@@ -1275,6 +1283,14 @@ void MatchController::scheduleAiIfNeeded()
     }
 }
 
+void MatchController::clearAiPreview()
+{
+    if (!m_aiPreview.isEmpty()) {
+        m_aiPreview.clear();
+        emit selectionChanged();
+    }
+}
+
 void MatchController::runAiMoveSearch()
 {
     m_aiThinking = true;
@@ -1302,9 +1318,13 @@ void MatchController::runAiMoveSearch()
 
                 // Brief visual pause so the player can read the dice before the counter moves.
                 const ur::Move chosen = *decision.best_move;
+                guard->m_aiPreview = guard->moveTarget(chosen);
+                guard->m_aiPreview.insert("pieceId", guard->findCounter(chosen.side, chosen.from));
+                emit guard->selectionChanged();
                 QTimer::singleShot(380, guard, [guard, gen, chosen]() {
                     if (!guard || gen != guard->m_matchGeneration)
                         return;
+                    guard->clearAiPreview();
                     if (guard->m_pos.phase == ur::Phase::AwaitingMove
                         && guard->m_pos.active_side != guard->m_humanSide) {
                         guard->commitMove(chosen);

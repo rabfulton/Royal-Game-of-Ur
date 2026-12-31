@@ -10,9 +10,13 @@ Item {
 
     required property MatchController match
     readonly property var environmentPreset: Environments.settings[match.environmentSetting]
+    property real uiScale: 1
     property int graphicsQuality: match.graphicsQuality
     readonly property bool lowQuality: graphicsQuality === 0
     readonly property bool highQuality: graphicsQuality === 2
+    // Low/Medium fold exposure into linear light intensity so plain SceneEnvironment
+    // can run inline ACES tonemapping directly into RGBA8 without the heavy post pass.
+    readonly property real lightExposure: highQuality ? 1.0 : environmentPreset.exposure
     readonly property alias renderStats: view3d.renderStats
     // "table", "overhead", "inspect"
     property string cameraPreset: "table"
@@ -22,7 +26,7 @@ Item {
     // A 38 degree vertical field of view needs about 400 mm of distance for the
     // 274 mm across the two outer rims. Leave 88 px above and below for the HUD.
     readonly property real tableDistance: Math.max(373, 625 * height / Math.max(1, width))
-    readonly property real overheadDistance: 12 + 400 / (1 - 176 / Math.max(600, height))
+    readonly property real overheadDistance: 12 + 400 / (1 - 176 / Math.max(600, height / uiScale))
     CameraSpring { id: yaw; target: 4; enabled: sceneRoot.animateCamera }
     CameraSpring { id: pitch; target: 37; enabled: sceneRoot.animateCamera }
     CameraSpring {
@@ -228,11 +232,68 @@ Item {
     }
     Component.onCompleted: syncUserAnchor()
 
-    readonly property vector3d finalCamPos: match.cinematicCameraActive
-                                            ? match.cinematicCamPos
+    // Leave room for the result panel to the left of the three home stacks.
+    readonly property bool finished: match.winnerSide >= 0 && !match.inTitleScreen
+    property real victoryProgress: 0
+    property real victoryOpacity: 0
+    readonly property bool victoryRunning: finale.running
+    onFinishedChanged: {
+        finale.stop()
+        victoryProgress = 0
+        victoryOpacity = 0
+        if (finished) {
+            finishCameraMotion()
+            if (match.reducedMotion)
+                victoryOpacity = 1
+            else
+                finale.start()
+        }
+    }
+    function skipVictory() {
+        finale.stop()
+        victoryProgress = match.reducedMotion ? 0 : 1
+        victoryOpacity = 1
+    }
+    Connections {
+        target: sceneRoot.match
+        function onSettingsChanged() {
+            if (sceneRoot.finished && sceneRoot.match.reducedMotion)
+                sceneRoot.skipVictory()
+        }
+    }
+    SequentialAnimation {
+        id: finale
+        PauseAnimation { duration: 160 }
+        NumberAnimation {
+            target: sceneRoot
+            property: "victoryProgress"
+            to: 1
+            duration: 1050
+            easing.type: Easing.InOutCubic
+        }
+        NumberAnimation {
+            target: sceneRoot
+            property: "victoryOpacity"
+            to: 1
+            duration: 200
+        }
+    }
+    readonly property vector3d victoryTarget: {
+        const home = Qt.vector3d(119.25, 7, match.winnerSide === 1 ? 103 : -103)
+        const right = rotateAroundBoard(Qt.vector3d(1, 0, 0), yaw.value + flipYawOffset)
+        return home.minus(right.times(30 * width / Math.max(height, 1)))
+    }
+    readonly property vector3d victoryCamera: victoryTarget.plus(
+        rotateAroundBoard(Qt.vector3d(0, 150, 150), yaw.value + flipYawOffset))
+    function blendVictory(start: vector3d, end: vector3d): vector3d {
+        return start.plus(end.minus(start).times(victoryProgress))
+    }
+
+    readonly property vector3d finalCamPos: victoryProgress > 0 ? blendVictory(userCameraPos, victoryCamera)
+                                            : match.cinematicCameraActive ? match.cinematicCamPos
                                             : (titleReelActive ? titleShotState.pos : userCameraPos)
-    readonly property vector3d finalCamTarget: match.cinematicCameraActive
-                                               ? match.cinematicCamTarget
+    readonly property vector3d finalCamTarget: victoryProgress > 0 ? blendVictory(userCameraTarget, victoryTarget)
+                                               : match.cinematicCameraActive ? match.cinematicCamTarget
                                                : (titleReelActive ? titleShotState.tgt : userCameraTarget)
     readonly property real finalCamFov: match.cinematicCameraActive
                                         ? match.cinematicCamFov
@@ -306,52 +367,70 @@ Item {
         minFilter: Texture.Linear
     }
 
+    Texture {
+        id: lightProbeTex
+        source: "qrc:/probes/" + (sceneRoot.environmentPreset.panorama || "museum") + ".hdr"
+    }
+
+    SceneEnvironment {
+        id: fastEnvironment
+        backgroundMode: SceneEnvironment.Color
+        clearColor: "#1b1816"
+        lightProbe: lightProbeTex
+        probeExposure: sceneRoot.environmentPreset.probeExposure * sceneRoot.lightExposure
+        antialiasingMode: sceneRoot.lowQuality ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
+        antialiasingQuality: SceneEnvironment.Medium
+        specularAAEnabled: !sceneRoot.lowQuality
+        aoEnabled: false
+        tonemapMode: SceneEnvironment.TonemapModeAces
+    }
+
+    ExtendedSceneEnvironment {
+        id: highEnvironment
+        backgroundMode: SceneEnvironment.Color
+        clearColor: "#1b1816"
+        lightProbe: lightProbeTex
+        probeExposure: sceneRoot.environmentPreset.probeExposure
+        antialiasingMode: SceneEnvironment.MSAA
+        antialiasingQuality: SceneEnvironment.High
+        specularAAEnabled: true
+        aoEnabled: true
+        aoDistance: 12
+        aoStrength: 46
+        aoBias: 0.35
+        aoSoftness: 50
+        aoSampleRate: 3
+        aoDither: true
+
+        exposure: sceneRoot.environmentPreset.exposure
+        whitePoint: sceneRoot.environmentPreset.whitePoint
+        colorAdjustmentsEnabled: true
+        adjustmentSaturation: sceneRoot.environmentPreset.saturation
+        vignetteEnabled: true
+        vignetteColor: "#180f0a"
+        vignetteStrength: 16.0
+        vignetteRadius: 0.095
+
+        glowEnabled: true
+        glowHDRMinimumValue: 2.0
+        glowIntensity: 0.14
+        glowBlendMode: ExtendedSceneEnvironment.Screen
+
+        // Keep the playing surface sharp through normal turns and overhead views.
+        depthOfFieldEnabled: sceneRoot.titleReelActive
+                             || sceneRoot.match.cinematicCameraActive
+                             || sceneRoot.cameraPreset === "inspect"
+        depthOfFieldFocusDistance: sceneRoot.finalCamPos.minus(sceneRoot.finalCamTarget).length()
+        depthOfFieldFocusRange: sceneRoot.match.cinematicCameraActive ? 85 : 155
+        depthOfFieldBlurAmount: 2.5
+        tonemapMode: SceneEnvironment.TonemapModeAces
+    }
+
     View3D {
         id: view3d
         anchors.fill: parent
         camera: mainCamera
-
-        environment: ExtendedSceneEnvironment {
-            backgroundMode: SceneEnvironment.Color
-            clearColor: "#1b1816"
-            lightProbe: Texture {
-                source: "qrc:/probes/" + (sceneRoot.environmentPreset.panorama || "museum") + ".hdr"
-            }
-            probeExposure: sceneRoot.environmentPreset.probeExposure
-            antialiasingMode: SceneEnvironment.MSAA
-            antialiasingQuality: sceneRoot.lowQuality ? SceneEnvironment.Medium : SceneEnvironment.High
-            specularAAEnabled: !sceneRoot.lowQuality
-            aoEnabled: !sceneRoot.lowQuality
-            aoDistance: 12
-            aoStrength: 46
-            aoBias: 0.35
-            aoSoftness: 50
-            aoSampleRate: sceneRoot.highQuality ? 3 : 2
-            aoDither: true
-
-            exposure: sceneRoot.environmentPreset.exposure
-            whitePoint: sceneRoot.environmentPreset.whitePoint
-            colorAdjustmentsEnabled: !sceneRoot.lowQuality
-            adjustmentSaturation: sceneRoot.environmentPreset.saturation
-            vignetteEnabled: !sceneRoot.lowQuality
-            vignetteColor: "#180f0a"
-            vignetteStrength: 16.0
-            vignetteRadius: 0.095
-
-            glowEnabled: sceneRoot.highQuality
-            glowHDRMinimumValue: 2.0
-            glowIntensity: 0.14
-            glowBlendMode: ExtendedSceneEnvironment.Screen
-
-            // Keep the playing surface sharp through normal turns and overhead views.
-            depthOfFieldEnabled: sceneRoot.highQuality && (sceneRoot.titleReelActive
-                                 || sceneRoot.match.cinematicCameraActive
-                                 || sceneRoot.cameraPreset === "inspect")
-            depthOfFieldFocusDistance: sceneRoot.finalCamPos.minus(sceneRoot.finalCamTarget).length()
-            depthOfFieldFocusRange: sceneRoot.match.cinematicCameraActive ? 85 : 155
-            depthOfFieldBlurAmount: 2.5
-            tonemapMode: SceneEnvironment.TonemapModeAces
-        }
+        environment: sceneRoot.highQuality ? highEnvironment : fastEnvironment
 
         PerspectiveCamera {
             id: mainCamera
@@ -373,16 +452,16 @@ Item {
 
         DirectionalLight {
             eulerRotation: sceneRoot.environmentPreset.keyRotation
-            brightness: sceneRoot.environmentPreset.keyPower
+            brightness: sceneRoot.environmentPreset.keyPower * sceneRoot.lightExposure
             color: sceneRoot.environmentPreset.keyColor
             castsShadow: true
-            shadowMapQuality: sceneRoot.lowQuality ? Light.ShadowMapQualityHigh : Light.ShadowMapQualityVeryHigh
-            softShadowQuality: sceneRoot.lowQuality ? Light.PCF4 : (sceneRoot.highQuality ? Light.PCF16 : Light.PCF8)
+            shadowMapQuality: sceneRoot.highQuality ? Light.ShadowMapQualityVeryHigh : Light.ShadowMapQualityHigh
+            softShadowQuality: sceneRoot.lowQuality ? Light.Hard : (sceneRoot.highQuality ? Light.PCF16 : Light.PCF4)
             pcfFactor: 0.57
             shadowFactor: sceneRoot.environmentPreset.shadow
-            // Cover the same depth as the camera, including the far side of the
-            // table when orbiting at maximum zoom-out.
-            shadowMapFar: mainCamera.clipFar
+            // Cover maximum zoom-out (1450 mm) plus the full table radius without
+            // stretching depth precision all the way to the sky dome clip plane.
+            shadowMapFar: 2200
             // Grazing light needs more depth offset across the filter footprint.
             shadowBias: 0.84 / Math.max(0.2, Math.sin(-eulerRotation.x * Math.PI / 180))
         }
@@ -391,13 +470,13 @@ Item {
         DirectionalLight {
             eulerRotation: Qt.vector3d(-28, 38, 0)
             color: sceneRoot.environmentPreset.fillColor
-            brightness: sceneRoot.environmentPreset.fillPower
+            brightness: sceneRoot.environmentPreset.fillPower * sceneRoot.lightExposure
         }
 
         DirectionalLight {
             eulerRotation: Qt.vector3d(-14, 132, 0)
             color: sceneRoot.environmentPreset.rimColor
-            brightness: sceneRoot.environmentPreset.rimPower
+            brightness: sceneRoot.environmentPreset.rimPower * sceneRoot.lightExposure
         }
 
         // Shared geometries and PBR inlay materials (crisp relief on board inlays, steady low shimmer on dice).
@@ -466,19 +545,35 @@ Item {
         MesopotamiaBackdrop {
             preset: sceneRoot.environmentPreset
             reducedMotion: sceneRoot.match.reducedMotion
-            highRelief: !sceneRoot.lowQuality
+            highRelief: sceneRoot.highQuality
+            lowQuality: sceneRoot.lowQuality
+            lightExposure: sceneRoot.lightExposure
         }
 
         // The reconstructed British Museum Ur board (1928,1009.378) with bump-mapped inlays.
         Model {
             geometry: boardGeo
+            castsShadows: false
             materials: [matTimber, matBitumen, matShell, matLapis, matRed, matInk]
+        }
+
+        // 36-triangle hull nested strictly inside the board casts real shadows onto
+        // the table, plank grooves, counters and dice for both key and lamp lights.
+        Model {
+            geometry: BoardShadowGeometry {}
+            castsShadows: true
+            receivesShadows: false
+            materials: PrincipledMaterial {
+                lighting: PrincipledMaterial.NoLighting
+                baseColor: "#1a120f"
+            }
         }
 
         // Keep the light in the scene. Changing the shader's light set on contact can
         // invalidate Qt Quick 3D's depth pass while it is rendering the board.
         SpotLight {
             id: glint
+            visible: !sceneRoot.lowQuality
             property vector3d centre
             property real progress: 0
             position: Qt.vector3d(centre.x + 28 * (progress - 0.5), centre.y + 38, centre.z)
@@ -546,7 +641,8 @@ Item {
         Node {
             id: beacon
             readonly property bool chosen: sceneRoot.match.selectedFrom >= 0 && sceneRoot.match.previewTo >= 1
-            readonly property var preview: dragHandler.playableDisc?.targetMove
+            readonly property var preview: sceneRoot.match.aiPreview.position !== undefined
+                                           ? sceneRoot.match.aiPreview : dragHandler.playableDisc?.targetMove
             readonly property bool bearingOff: chosen ? sceneRoot.match.previewIsExit : !!preview?.exit
             readonly property bool capture: chosen ? sceneRoot.match.previewIsCapture : !!preview?.capture
             readonly property bool rosette: chosen ? sceneRoot.match.previewIsRosette : !!preview?.rosette
@@ -593,6 +689,7 @@ Item {
 
                 position: Qt.vector3d(posX, posY, posZ)
 
+                readonly property bool computerChoice: sceneRoot.match.aiPreview.pieceId === pieceId
                 readonly property bool hovered: dragHandler.playableDisc === disc && !selected
                 property real hoverLift: hovered && !sceneRoot.match.reducedMotion ? 1.5 : 0
                 Behavior on hoverLift {
@@ -601,10 +698,10 @@ Item {
                 }
 
                 Decal {
-                    visible: disc.playable
+                    visible: disc.playable || pieceNode.computerChoice
                     motif: "Pool"
                     y: 0.38 - pieceNode.hopLift
-                    tint: pieceNode.hinted ? "#64ffb3" : pieceNode.selected ? "#5bbaff"
+                    tint: pieceNode.hinted ? "#64ffb3" : (pieceNode.selected || pieceNode.computerChoice) ? "#5bbaff"
                           : pieceNode.hovered ? "#fff2a4" : "#ffbc44"
                     diameter: pieceNode.hovered || pieceNode.selected ? 37 : 34
                     opacity: pieceNode.hovered || pieceNode.selected ? 1 : 0.8
@@ -638,16 +735,18 @@ Item {
 
         // Each player keeps a set of four physically tumbled tetrahedral dice on their own side.
         Repeater3D {
-            model: sceneRoot.match.dicePoses
+            // Keep the eight models and their animations alive when only the poses change.
+            model: 8
             delegate: Node {
                 id: dieNode
-                required property var modelData
+                required property int index
+                readonly property var modelData: sceneRoot.match.dicePoses[index]
                 position: modelData.position
 
                 readonly property bool showScoreEffect: dieNode.modelData.active
                                                         && sceneRoot.match.diceSettled
                                                         && dieNode.modelData.marked
-                                                        && !sceneRoot.match.inTitleScreen
+                                                        && !sceneRoot.match.inTitleScreen && !sceneRoot.finished
                                                         && (!sceneRoot.match.isRolling
                                                             || sceneRoot.match.diceAnimProgress
                                                                >= 0.72 + dieNode.modelData.index * 0.025)

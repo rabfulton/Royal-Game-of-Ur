@@ -75,6 +75,7 @@ private:
         float t_launch{0.0f};
         float t_bounce1{0.34f};
         float t_bounce2{0.62f};
+        float t_extra{0}; // Optional last small rebound before settling.
         float t_settle{0.84f};
         float t_rock_end{0.96f};
         QVector3D spin_axis{1.0f, 0.3f, 0.5f};
@@ -94,6 +95,7 @@ private:
     QVector3D m_midCluster{};
     QVector3D m_endCluster{};
     ur::Side m_roller{ur::Side::lower};
+    bool m_clink{false};
     float m_sideSign{1.0f};
     float m_throwDir{1.0f};
 };

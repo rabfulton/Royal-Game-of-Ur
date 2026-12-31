@@ -109,13 +109,6 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
         tr.peak2_y = 24.0f + std::abs(u_xjit(rng)) * 1.2f;
         tr.peak3_y = 8.0f + std::abs(u_zjit(rng)) * 0.6f;
 
-        // Deliberate, staggered stone-weight release & bounce timings.
-        tr.t_launch = static_cast<float>(i) * 0.048f;
-        tr.t_bounce1 = 0.28f + static_cast<float>(i) * 0.038f;
-        tr.t_bounce2 = 0.53f + static_cast<float>(i) * 0.035f;
-        tr.t_settle = 0.73f + static_cast<float>(i) * 0.034f;
-        tr.t_rock_end = std::min(0.99f, tr.t_settle + 0.15f);
-
         QVector3D axis(u_axis(rng), u_axis(rng) * 0.55f, u_axis(rng));
         if (axis.lengthSquared() < 0.05f)
             axis = QVector3D(0.9f, 0.35f, 0.65f);
@@ -133,6 +126,38 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
         sum_start += tr.start_pos;
         sum_mid += tr.bounce1_pos;
         sum_end += tr.end_pos;
+    }
+
+    // Vary the rhythm after generating the poses so saved throws keep their resting spots.
+    std::uniform_real_distribution<float> jitter(-0.014f, 0.014f);
+    const float stagger = jitter(rng);
+    for (std::size_t i = 0; i < m_tracks.size(); ++i) {
+        auto &tr = m_tracks[i];
+        const float order = static_cast<float>(i);
+        tr.t_launch = order * (0.048f + stagger);
+        tr.t_bounce1 = 0.28f + order * (0.038f + 0.6f * stagger) + jitter(rng);
+        tr.t_bounce2 = 0.53f + order * 0.035f + jitter(rng);
+        tr.t_settle = 0.73f + order * 0.034f + jitter(rng);
+        tr.t_rock_end = std::min(0.99f, tr.t_settle + 0.15f);
+    }
+
+    // Occasionally bring the inner stones together on the second impact, then fan out.
+    m_clink = std::bernoulli_distribution(0.28)(rng);
+    if (m_clink) {
+        auto &a = m_tracks[1];
+        auto &b = m_tracks[2];
+        const auto centre = (a.bounce2_pos + b.bounce2_pos) * 0.5f;
+        const QVector3D offset(7.8f * m_throwDir, 0, 0);
+        a.bounce2_pos = centre - offset;
+        b.bounce2_pos = centre + offset;
+        a.t_bounce2 = b.t_bounce2 = (a.t_bounce2 + b.t_bounce2) * 0.5f;
+    }
+    for (auto &tr : m_tracks) {
+        tr.t_extra = 0;
+        if (std::bernoulli_distribution(0.12)(rng)) {
+            tr.t_extra = std::lerp(tr.t_bounce2, tr.t_settle, 0.68f);
+            tr.peak3_y *= 0.58f;
+        }
     }
 
     m_startCluster = sum_start * 0.25f;
@@ -203,7 +228,17 @@ std::array<DiePose, 4> DiceThrowSimulation::sample(float t) const
             const float u = std::clamp((local_t - b2) / std::max(0.001f, b3 - b2), 0.0f, 1.0f);
             const float skid = 1.0f - (1.0f - u) * (1.0f - u);
             pos = lerp_vec(tr.bounce2_pos, tr.end_pos, skid);
-            pos.setY(kDieRestingY + tr.peak3_y * 4.0f * u * (1.0f - u));
+            float phase = u;
+            float peak = tr.peak3_y;
+            if (tr.t_extra > 0) {
+                if (clamped < tr.t_extra) {
+                    phase = (clamped - tr.t_bounce2) / (tr.t_extra - tr.t_bounce2);
+                } else {
+                    phase = (clamped - tr.t_extra) / (tr.t_settle - tr.t_extra);
+                    peak *= 0.22f;
+                }
+            }
+            pos.setY(kDieRestingY + peak * 4.0f * phase * (1.0f - phase));
         }
 
         // Smooth cubic angular velocity decay landing right into the rocking settle phase.
@@ -323,20 +358,25 @@ std::vector<DieImpactEvent> DiceThrowSimulation::impact_events() const
         // Bounce 2: softer second stone hop.
         events.push_back(DieImpactEvent{
             tr.t_bounce2, i, 0.48f - static_cast<float>(i) * 0.02f, tr.bounce2_pos.x(), pitch, false, false});
+        if (tr.t_extra > 0) {
+            const float x = sample(tr.t_extra)[static_cast<std::size_t>(i)].position.x();
+            events.push_back({tr.t_extra, i, 0.27f, x, pitch, false, false});
+        }
         // Final landing into resting position.
         events.push_back(DieImpactEvent{
-            tr.t_settle, i, 0.27f, tr.end_pos.x(), pitch, false, false});
+            tr.t_settle, i, tr.t_extra > 0 ? 0.17f : 0.27f, tr.end_pos.x(), pitch, false, false});
         // Two gentle tetrahedral edge-rocking settle micro-taps as the stone tips flat!
         const float rockDur = tr.t_rock_end - tr.t_settle;
         events.push_back(DieImpactEvent{
-            tr.t_settle + rockDur * 0.34f, i, 0.14f, tr.end_pos.x(), pitch * 1.04f, true, false});
+            tr.t_settle + rockDur * 0.4f, i, 0.14f, tr.end_pos.x(), pitch * 1.04f, true, false});
         events.push_back(DieImpactEvent{
-            tr.t_settle + rockDur * 0.68f, i, 0.07f, tr.end_pos.x(), pitch * 1.08f, true, false});
+            tr.t_settle + rockDur * 0.8f, i, 0.07f, tr.end_pos.x(), pitch * 1.08f, true, false});
     }
 
-    // Add a crisp mid-throw stone-on-stone clink near bounce 1 where dice scatter past one another.
-    events.push_back(DieImpactEvent{
-        m_tracks[1].t_bounce1 + 0.035f, 1, 0.34f, m_midCluster.x(), 1.0f, false, true});
+    if (m_clink) {
+        const float x = (m_tracks[1].bounce2_pos.x() + m_tracks[2].bounce2_pos.x()) * 0.5f;
+        events.push_back({m_tracks[1].t_bounce2, 1, 0.34f, x, 1.0f, false, true});
+    }
 
     std::sort(events.begin(), events.end(),
               [](const DieImpactEvent &a, const DieImpactEvent &b) {

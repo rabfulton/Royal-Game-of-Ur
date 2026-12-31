@@ -10,6 +10,8 @@ Node {
     required property var preset
     required property bool reducedMotion
     property bool highRelief: true
+    property bool lowQuality: false
+    property real lightExposure: 1.0
 
     readonly property bool isCourtyard: preset.panorama === "courtyard"
     readonly property bool isDusk: preset.panorama === "dusk"
@@ -36,7 +38,7 @@ Node {
     }
     Texture {
         id: tableHeightTex
-        source: "qrc:/textures/Table_height.png"
+        source: envRoot.highRelief ? "qrc:/textures/Table_height.png" : ""
         generateMipmaps: true
         mipFilter: Texture.Linear
     }
@@ -113,12 +115,14 @@ Node {
 
     Model {
         visible: !envRoot.isMuseum
+        castsShadows: false
         geometry: SetGeometry { asset: "Table" }
         materials: [endGrain, matWeatheredTable, matTimberFrame]
     }
 
     Model {
         visible: envRoot.isMuseum
+        castsShadows: false
         geometry: SetGeometry { asset: "Plinth" }
         materials: [
             PrincipledMaterial { baseColor: "#625e59"; roughness: 0.86 },
@@ -136,6 +140,7 @@ Node {
         position: Qt.vector3d(219, 0, -186)
         eulerRotation.y: -6
         Model {
+            castsShadows: envRoot.highRelief
             geometry: SetGeometry { asset: "Mat" }
             materials: [
                 Surface { image: "Clay"; baseColor: "#bea065" },
@@ -144,11 +149,13 @@ Node {
             ]
         }
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "Cup" }
             position: Qt.vector3d(30, 4, -11)
             materials: [matTerracotta, slip]
         }
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "DateBowl" }
             position: Qt.vector3d(-44, 4, 14)
             materials: [matTerracotta, slip, amber, cord, dateSkin]
@@ -159,21 +166,25 @@ Node {
         visible: envRoot.isDusk
         position: Qt.vector3d(-245, 0, -132)
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "BowDrill" }
             position: Qt.vector3d(8, 0, -59)
             eulerRotation.y: -7
             materials: [handle, cord, matCopper]
         }
         Model {
+            castsShadows: envRoot.highRelief
             geometry: SetGeometry { asset: "ShellBlanks" }
             materials: Surface { image: "Rivershell_worn"; roughness: 0.38 }
         }
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "RawLapis" }
             position: Qt.vector3d(-45, 0, 14)
             materials: Surface { image: "Lapis_worn"; roughness: 0.44 }
         }
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "Burin" }
             position: Qt.vector3d(-4, 0, 57)
             eulerRotation.y: -14
@@ -185,6 +196,7 @@ Node {
         visible: envRoot.isLamplit
         position: Qt.vector3d(-231, 0, -116)
         Model {
+            castsShadows: envRoot.highRelief
             geometry: SetGeometry { asset: "Cloth" }
             position: Qt.vector3d(-98, 0, -44)
             eulerRotation.y: 19
@@ -194,11 +206,13 @@ Node {
             ]
         }
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "Jar" }
             position: Qt.vector3d(-78, 3, -46)
             materials: [matTerracotta, slip]
         }
         Model {
+            castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "Lamp" }
             materials: [matTerracotta, oil, cord, charcoal]
         }
@@ -228,14 +242,15 @@ Node {
                                              + 0.025 * Math.sin(time * 16.7 + 1.2)
                                              + 0.014 * Math.sin(time * 25.4)
             color: envRoot.preset.lampColor ?? "white"
-            brightness: (envRoot.preset.lampPower ?? 0) * (envRoot.reducedMotion ? 1 : flicker)
+            brightness: (envRoot.preset.lampPower ?? 0) * envRoot.lightExposure
+                        * (envRoot.reducedMotion ? 1 : flicker)
             quadraticFade: envRoot.preset.lampFalloff ?? 0
             castsShadow: true
             shadowMapFar: 900
-            shadowMapQuality: Light.ShadowMapQualityMedium
+            shadowMapQuality: envRoot.lowQuality ? Light.ShadowMapQualityLow : Light.ShadowMapQualityMedium
             shadowFactor: 72
             shadowBias: 0.7
-            softShadowQuality: Light.PCF4
+            softShadowQuality: envRoot.lowQuality ? Light.Hard : Light.PCF4
             pcfFactor: 0.6
 
             FrameAnimation {

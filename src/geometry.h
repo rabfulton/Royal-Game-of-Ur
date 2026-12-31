@@ -16,3 +16,15 @@ public:
 private:
     QString m_asset;
 };
+
+// 36-triangle H-shaped hull inset strictly inside the detailed Ur board so
+// shadow maps occlude the table, grooves, counters and dice without drawing
+// the 104k-triangle inlay mesh in every shadow pass.
+class BoardShadowGeometry : public QQuick3DGeometry
+{
+    Q_OBJECT
+    QML_ELEMENT
+
+public:
+    explicit BoardShadowGeometry(QQuick3DObject *parent = nullptr);
+};

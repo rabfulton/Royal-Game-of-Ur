@@ -7,6 +7,10 @@ Item {
 
     required property MatchController match
     required property string cameraPreset
+    required property bool fullscreen
+    required property real victoryOpacity
+    required property bool victoryCloseup
+    signal toggleFullscreen()
     signal presetRequested(string preset)
     signal openRules()
 
@@ -18,6 +22,7 @@ Item {
     // --- Top Bar: Scoreboard + Turn + Camera & Menu ---
     Rectangle {
         id: topBar
+        visible: hudRoot.match.phase !== 3
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -181,6 +186,13 @@ Item {
                         onClicked: hudRoot.match.graphicsQuality = index
                     }
                 }
+            }
+
+            ToggleRow {
+                width: parent.width
+                label: qsTr("Fullscreen (F11)")
+                checked: hudRoot.fullscreen
+                onToggled: hudRoot.toggleFullscreen()
             }
 
             // Board finish: Well-Played (weathered patina) vs Royal Workshop (fresh inlay)
@@ -353,6 +365,7 @@ Item {
     // --- Bottom Dock: Dice Readout + Action Buttons + Status Line ---
     Rectangle {
         id: bottomDock
+        visible: hudRoot.match.phase !== 3
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: 14
@@ -492,8 +505,10 @@ Item {
 
     // --- Victory Modal ---
     Rectangle {
-        visible: hudRoot.match.phase === 3
+        visible: opacity > 0
+        opacity: hudRoot.victoryOpacity
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: hudRoot.victoryCloseup ? -parent.width * 0.21 : 0
         width: 390
         height: victoryCol.implicitHeight + 48
         radius: 10

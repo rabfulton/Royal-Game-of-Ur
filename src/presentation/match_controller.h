@@ -121,6 +121,7 @@ class MatchController : public QObject
     Q_PROPERTY(int winnerSide READ winnerSide NOTIFY stateChanged) // -1 none, 0 upper, 1 lower
     Q_PROPERTY(int turnNumber READ turnNumber NOTIFY stateChanged)
 
+    Q_PROPERTY(QVariantMap aiPreview READ aiPreview NOTIFY selectionChanged)
     Q_PROPERTY(int selectedFrom READ selectedFrom NOTIFY selectionChanged)
     Q_PROPERTY(int previewTo READ previewTo NOTIFY selectionChanged)
     Q_PROPERTY(bool previewIsExit READ previewIsExit NOTIFY selectionChanged)
@@ -215,6 +216,7 @@ public:
     int winnerSide() const;
     int turnNumber() const { return m_pos.turn_number; }
 
+    QVariantMap aiPreview() const { return m_aiPreview; }
     int selectedFrom() const { return m_selectedFrom; }
     int previewTo() const { return m_previewTo; }
     bool previewIsExit() const { return m_previewTo == m_rules.exit_step(); }
@@ -280,11 +282,13 @@ private:
     void finishRollAnimation();
     bool canSelect() const;
     int findCounter(ur::Side side, int step) const;
+    QVariantMap moveTarget(const ur::Move &move) const;
     void previewOrigin(int fromStep, int pieceId);
     void resetMove();
     void finishMove();
     void commitMove(const ur::Move &move);
     void scheduleAiIfNeeded();
+    void clearAiPreview();
     void runAiMoveSearch();
     void updateStatusHeadline();
     void setFeedback(const QString &msg);
@@ -356,6 +360,7 @@ private:
     bool m_fastMoves{false};
     int m_selectedPieceId{-1};
     int m_selectedFrom{-1};
+    QVariantMap m_aiPreview;
     int m_previewTo{-1};
     int m_hintedFrom{-1};
     bool m_previewCapture{false};

@@ -11,6 +11,10 @@
 
 #include <cstdio>
 
+#ifdef UR_INTEL_PROFILE
+int profileIntel(const QStringList &arguments);
+#endif
+
 int main(int argc, char *argv[])
 {
     bool smokeTest = false;
@@ -31,7 +35,12 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("RoyalGameOfUr"));
 
     const auto arguments = app.arguments().mid(1);
-    if (arguments.value(0) == "--capture" || arguments.value(0) == "--capture-grid")
+#ifdef UR_INTEL_PROFILE
+    if (arguments.value(0) == "--profile-intel")
+        return profileIntel(arguments.mid(1));
+#endif
+    if (arguments.value(0) == "--capture" || arguments.value(0) == "--capture-grid"
+        || arguments.value(0) == "--benchmark")
         return captureScene(arguments);
 
     QQmlApplicationEngine engine;

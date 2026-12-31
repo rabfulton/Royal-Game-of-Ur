@@ -100,6 +100,42 @@ void test_dice_simulation_all_16_patterns()
     }
 }
 
+void test_throw_variation()
+{
+    ur::presentation::DiceThrowSimulation sim;
+    int clinks = 0;
+    int extra = 0;
+    float first = -1;
+    bool varied = false;
+    for (int seed = 0; seed < 128; ++seed) {
+        const auto side = seed % 2 ? ur::Side::upper : ur::Side::lower;
+        sim.prepare_throw(ur::DiceRoll::from_pattern(5), seed, side);
+        const auto events = sim.impact_events();
+        if (first < 0)
+            first = events.front().physics_t;
+        varied |= first != events.front().physics_t;
+        int landings = 0;
+        for (const auto &event : events) {
+            const auto poses = sim.sample(event.physics_t);
+            const auto &at = poses[event.die_index].position;
+            if (event.is_clink) {
+                ++clinks;
+                check(std::abs((poses[1].position - poses[2].position).length() - 15.6f) < 0.01f,
+                      "Clink coincides with the inner dice coming together");
+            } else {
+                if (!event.is_rock)
+                    ++landings;
+                check(std::abs(at.y() - ur::presentation::kDieRestingY) < 0.01f
+                          && std::abs(at.x() - event.world_x) < 0.01f,
+                      "Each tabletop sound matches the landing time and position");
+            }
+        }
+        extra += landings > 12;
+    }
+    check(varied && clinks > 0 && clinks < 128 && extra > 0 && extra < 128,
+          "Release timing, extra rebounds and stone contact vary across throws");
+}
+
 void test_second_player_camera()
 {
     ur::presentation::DiceThrowSimulation sim;
@@ -272,7 +308,7 @@ void test_dice_frame_pacing()
 {
     QTemporaryDir tempDir;
     check(tempDir.isValid(), "Created save directory for frame pacing");
-    for (int fps : {30, 60, 144}) {
+    for (int fps : {10, 16, 24, 30, 60, 144}) {
         MatchController ctrl;
         ctrl.setSaveDirectory(tempDir.path());
         ctrl.startTwoPlayers();
@@ -509,6 +545,18 @@ void test_ai_move_handoff()
     saveScenario(dir, rec);
     MatchController ctrl;
     ctrl.setSaveDirectory(dir.path());
+    bool sawPreview = false;
+    QObject::connect(&ctrl, &MatchController::selectionChanged, &ctrl, [&] {
+        const auto preview = ctrl.aiPreview();
+        if (preview.isEmpty())
+            return;
+        sawPreview = true;
+        check(!ctrl.humanTurn() && !ctrl.moveAnimating() && ctrl.selectedFrom() < 0
+                  && moveTarget(ctrl, 7).isEmpty(), "Computer preview is passive");
+        check(preview["pieceId"].toInt() == 7 && preview["rosette"].toBool()
+                  && preview["position"].value<QVector3D>() == ctrl.squareWorldPos(0, 0),
+              "Computer shows the chosen reserve and first rosette");
+    });
     QEventLoop wait;
     QObject::connect(&ctrl, &MatchController::stateChanged, &wait, [&] {
         if (ctrl.moveAnimating() || ctrl.isRolling())
@@ -517,6 +565,7 @@ void test_ai_move_handoff()
     QTimer::singleShot(3000, &wait, &QEventLoop::quit);
     ctrl.resumeSavedMatch();
     wait.exec();
+    check(sawPreview && ctrl.aiPreview().isEmpty(), "AI preview clears as the move begins");
     check(ctrl.moveAnimating() && !ctrl.humanTurn(), "AI starts its own counter track");
     // Hold the frame clock past the normal delay for the next AI roll.
     QTimer::singleShot(650, &wait, &QEventLoop::quit);
@@ -666,6 +715,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("RoyalGameOfUrTest"));
 
     test_dice_simulation_all_16_patterns();
+    test_throw_variation();
     test_second_player_camera();
     test_two_sets_of_dice();
     test_persisted_settings();

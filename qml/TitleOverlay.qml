@@ -6,6 +6,8 @@ Item {
     id: titleRoot
 
     required property MatchController match
+    required property bool fullscreen
+    signal toggleFullscreen()
     signal openRules()
     signal inspectSet()
 
@@ -25,13 +27,21 @@ Item {
         }
     }
 
-    SmallActionBtn {
+    Row {
+        spacing: 8
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 20
-        width: 116
-        label: titleRoot.match.musicVolume > 0 ? qsTr("Music on") : qsTr("Music off")
-        onClicked: titleRoot.match.musicVolume = titleRoot.match.musicVolume > 0 ? 0 : 0.45
+        SmallActionBtn {
+            width: 150
+            label: titleRoot.fullscreen ? qsTr("Windowed (F11)") : qsTr("Fullscreen (F11)")
+            onClicked: titleRoot.toggleFullscreen()
+        }
+        SmallActionBtn {
+            width: 116
+            label: titleRoot.match.musicVolume > 0 ? qsTr("Music on") : qsTr("Music off")
+            onClicked: titleRoot.match.musicVolume = titleRoot.match.musicVolume > 0 ? 0 : 0.45
+        }
     }
 
     // Centered Mesopotamian walnut & gold menu card on the left-center so the board glows beside it.

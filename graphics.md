@@ -6,9 +6,17 @@ A staged plan to improve how the Royal Game of Ur **looks** (light, materials, s
 
 ## 1. Where things stand
 
-### Next priority — world space & living environment
+### Current priorities
 
-Build out world-space mid-ground layers and subtle ambient motion behind the table (Phase 3): parallax mudbrick wall and swaying reed screen (using the unused `Mudbrick_*` and `Reed_*` textures kept in `assets/textures/`), plus subtle dust motes drifting slowly through the sunbeam.
+Keep the existing lighting, colours, materials and scenery. The next pass focuses on play and display support.
+
+1. Show the computer's chosen counter and destination during its existing 380 ms pause. Keep both indicators passive.
+2. Vary the dice release and rebound rhythm. Tie extra impacts and occasional stone contact to the visible throw. Preserve the rolled result, camera duration, skip and clearance rules.
+3. Try a short, skippable move towards the winning stacks, followed by the results panel. Reduced motion goes straight to the result.
+4. Support fullscreen and scale the interface with the available window space. Keep the board at native resolution and check the smallest window with a saved game.
+5. Measure real frame intervals on integrated and discrete graphics. Aim for 60 fps at 1920×1080 on Medium on Intel integrated graphics. Check 2560×1440 too. Identify the actual renderer before recording results.
+
+Keep immediate access to the title menu and click-to-confirm play. Defer the drawer, drag controls, idle camera motion, new environment layers and further art changes.
 
 ### Implemented
 
@@ -20,30 +28,9 @@ Build out world-space mid-ground layers and subtle ambient motion behind the tab
 - Environment presets use HDR lighting, quality-dependent ambient occlusion and scene-wide shadows. Shadow coverage extends to the camera’s far clipping plane. The old counter shadow decals are gone.
 - A modelled plank table, date bowl, cup, mat, workshop tools and other furnishings replace placeholder shapes. See [models and references](docs/models.md).
 - Release packaging workflow ([release-packages.yml](.github/workflows/release-packages.yml)) and MIT + GPL-3.0-only licensing (`LICENSE`, `THIRD_PARTY_LICENSES.md`, `LICENSES/GPL-3.0-only.txt`) are in place.
-- Unused textures currently kept in `assets/textures/` for the upcoming world-space pass: `Mudbrick_albedo.png`, `Mudbrick_normal.png`, `Reed_albedo.png`, `Reed_normal.png`, `Sky_courtyard.png` and `Sky_dusk.png`.
+- Unused textures currently kept in `assets/textures/` for a possible future environment pass: `Mudbrick_albedo.png`, `Mudbrick_normal.png`, `Reed_albedo.png`, `Reed_normal.png`, `Sky_courtyard.png` and `Sky_dusk.png`.
 
-All six test suites, QML lint and the graphics smoke test passed. The two-player camera was checked at 1920×1080 and 2560×1440, including reduced motion and the fixed-view option.
-
-### Original assessment before implementation
-
-The foundation is good. There is a reconstructed board in a GLB, PBR inlay materials with normal and roughness maps, a worn finish, four 4K panorama backdrops, a keyframed dice tumble with a cinematic camera and synced audio, and a title showcase reel. Most of the remaining gaps are in rendering polish, the environment around the table and how pieces move.
-
-| Area | Current state | Gap |
-| --- | --- | --- |
-| Post-processing | Plain `SceneEnvironment`, MSAA and ACES ([BoardScene.qml](qml/BoardScene.qml#L262-L292)) | No AO, bloom, depth of field, vignette, colour grade or exposure control. Specular aliasing on shell is likely. |
-| Image-based lighting | The light probe is the backdrop **JPEG** (LDR) | LDR probes give flat reflections and no bright sun lobe. Shell and lapis lack sparkle. |
-| Lights | One shadowed key light, two unshadowed fill lights and a hard-coded `ambientColor` per setting, all in `switch` blocks | Hard to tune. The ambient term flattens the image. There are no per-setting presets. |
-| Contact grounding | A fake contact shadow quad under each counter, a dice aura quad | They work, but SSAO would ground the board, counters and dice together. |
-| Table and props | `#Cube`, `#Sphere` and `#Cylinder` primitives ([MesopotamiaBackdrop.qml](qml/MesopotamiaBackdrop.qml)) | The table edge is a hard box. Props read as placeholders, for example a cube for a shell blank. |
-| Backdrop | A camera-locked sky dome showing a 4096×2048 panorama | There is no parallax and no movement. At 4K it gives about 11 px per degree, so it looks soft at a 28–38° FOV. The Museum setting is just a clear colour. |
-| Unused assets | `Mudbrick_*`, `Reed_*`, `Sky_courtyard.png` and `Sky_dusk.png` ship but are never referenced | DESIGN.md calls for a moving reed screen and sunlit mudbrick, but neither is built. |
-| Counter motion | A straight-line lerp from origin to destination (380 ms) plus one 18 mm hop ([BoardScene.qml](qml/BoardScene.qml#L590-L626)) | Counters cut corners instead of following the route. Every move has the same timing whatever its length. A captured counter slides home at the same moment the attacker arrives. There is no anticipation, settle or impact. |
-| Dice motion | Analytic keyframes (two bounces, settle, rock) in [dice_physics.cpp](src/presentation/dice_physics.cpp) | It reads as convincing but could be more varied. Both a `QTimer` (16 ms) and a QML `FrameAnimation` can drive it, so frame pacing needs checking. |
-| Camera | Cartesian `Vector3dAnimation` between presets | Interpolating positions cuts a chord through the orbit, so the camera dips toward the board on big yaw changes. There is no idle movement or focus change. |
-| Feedback | Flat emissive cylinders for selectable, selected, hint and destination states | They look game-like rather than crafted. There is no hover state (`hoverEnabled: false`). |
-| Opening and finale | `openingIntroActive` is just a flag. Victory is a HUD modal. | The drawer, counter set-out and a closing moment from DESIGN.md are missing. |
-
----
+- Hover lift, shaped destination markers, staggered route dots, capture recoil and rosette glints are in place. F3 shows frame timing and `--capture-grid` renders the five environments at three camera presets.
 
 ## 2. Guiding principles
 
@@ -55,7 +42,10 @@ The foundation is good. There is a reconstructed board in a GLB, PBR inlay mater
 
 ---
 
-## 3. The roadmap
+## 3. Original design notes
+
+<details>
+<summary>Historical proposals, including work already completed or deferred</summary>
 
 ```mermaid
 flowchart LR
@@ -237,33 +227,4 @@ Nice-to-have finishing touches once the table, world space and core polish are c
 
 ---
 
-## 4. Suggested order of work
-
-| # | Milestone | Phases | Impact | Effort |
-| --- | --- | --- | --- | --- |
-| 1 | Screenshot harness, preset table, frame-pacing fix | 0 | Enabler | S |
-| 2 | ExtendedSceneEnvironment: SSAO, LUTs, specular AA, vignette | 1 | ★★★ look | S |
-| 3 | Counters follow the route, with settle and timing scaled to distance | 4.1 | ★★★ feel | M |
-| 4 | Orbit-space camera interpolation and springs | 4.5 | ★★ feel | S |
-| 5 | Capture knock-back sequence | 4.2 | ★★ feel | S–M |
-| 6 | HDR probes and soft shadows | 1 | ★★ look | M |
-| 7 | Hover states and crafted highlights | 5 | ★★ feel | M |
-| 8 | Modelled table and props | 2 | ★★ look | M–L |
-| 9 | Table close-up texture sharpness & physical bump/depression relief | 2 | ★★★ look | S–M |
-| 10 | World-space parallax mid-ground, reeds, subtle dust motes in sunbeam, lamp flicker | 3 | ★★ atmosphere | M |
-| 11 | Dice throw variety (preserving leisurely pace) | 4.4 | ★ feel | S–M |
-| 12 | Victory presentation | 6.3 | ★★ delight | M |
-| 13 | Optimisation, compression and quality-tier audit (later) | 7 | Robustness | M |
-| 14 | Gilding the lily (per-die wear/tint variation, final micro-polish) | Final | ★ craft | S |
-
-Milestones 2–5 are cheap and give the most visible improvement. Do them first.
-
----
-
-## 5. Risks and open questions
-
-- **Readability vs atmosphere:** SSAO, the vignette and the LUTs can darken the dark counters on the board. Every milestone must pass the readability check in Phase 7.
-- **Integrated GPUs:** SSAO, DoF and soft shadows together may be expensive. Quality tiers must arrive before or with Phase 1 in practice.
-- **Historical accuracy:** new props and architecture must be checked against sources and recorded in [docs/models.md](docs/models.md), with surviving features, inferences and artistic choices kept separate.
-- **Controller coupling:** the move animation must gate game flow (AI turns, the next roll). Decide whether the controller waits on a QML "animation finished" signal or owns the timing itself. Owning it in C++ is simpler to test in [controller_test.cpp](tests/controller_test.cpp).
-- **Open question:** should drag-to-move and the opening sequence be part of this effort or a separate interaction pass? I am not convinced about the opening sequence idea or drag to move. The opening sequence is fluff in my mind, just go straigth to the attract mode/menu, hopefully in milliseconds!
+</details>

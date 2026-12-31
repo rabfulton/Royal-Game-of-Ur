@@ -5,7 +5,8 @@ import RoyalGameOfUr
 // Use the fixed preview pieces without starting or saving a match.
 Window {
     flags: Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.FramelessWindowHint
-    property alias graphicsQuality: board.graphicsQuality
+    // BoardScene follows the controller when settings change during a roll.
+    property alias graphicsQuality: controller.graphicsQuality
     property alias setting: controller.environmentSetting
     property string preset: "table"
     onPresetChanged: board.setPreset(preset)
