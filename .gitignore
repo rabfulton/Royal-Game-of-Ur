@@ -44,3 +44,9 @@ __pycache__/
 Thumbs.db
 Desktop.ini
 
+# Uncut master audio and local Intel profiling notes/tools
+/assets/music/The-Twenty-Squares.wav
+/docs/intel-profile.md
+/tools/profile_intel.cpp
+/tools/profile_intel.sh
+
