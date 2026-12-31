@@ -5,6 +5,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -21,24 +22,24 @@ constexpr float kBoardTopY = 24.0f;
 
 // Reserve staging pockets (7 counters neatly nestled beside each player's wide entry end).
 constexpr std::array<std::pair<float, float>, 7> kReserveOffsets = {{
-    {-142.0f, 75.0f},
-    {-116.0f, 75.0f},
-    {-90.0f, 75.0f},
-    {-64.0f, 75.0f},
-    {-129.0f, 98.0f},
-    {-103.0f, 98.0f},
-    {-77.0f, 98.0f},
+    {-142.0f, 103.0f},
+    {-116.0f, 103.0f},
+    {-90.0f, 103.0f},
+    {-64.0f, 103.0f},
+    {-129.0f, 126.0f},
+    {-103.0f, 126.0f},
+    {-77.0f, 126.0f},
 }};
 
 // Finished staging pockets (7 counters beside each player's exit end).
 constexpr std::array<std::pair<float, float>, 7> kFinishedOffsets = {{
-    {86.0f, 75.0f},
-    {112.0f, 75.0f},
-    {138.0f, 75.0f},
-    {164.0f, 75.0f},
-    {99.0f, 98.0f},
-    {125.0f, 98.0f},
-    {151.0f, 98.0f},
+    {86.0f, 103.0f},
+    {112.0f, 103.0f},
+    {138.0f, 103.0f},
+    {164.0f, 103.0f},
+    {99.0f, 126.0f},
+    {125.0f, 126.0f},
+    {151.0f, 126.0f},
 }};
 
 } // namespace
@@ -114,9 +115,6 @@ MatchController::MatchController(QObject *parent)
     updateDicePoses(1.0f, 1.0f);
     checkSavedMatchExists();
     updateStatusHeadline();
-
-    m_diceTimer.setInterval(16);
-    connect(&m_diceTimer, &QTimer::timeout, this, &MatchController::onDiceTick);
 }
 
 void MatchController::buildBoardSquares()
@@ -391,7 +389,6 @@ void MatchController::startVsComputer(int difficultyIndex)
 {
     ++m_matchGeneration;
     m_aiThinking = false;
-    m_diceTimer.stop();
     m_isRolling = false;
     m_cinematicActive = false;
     m_hasPendingRoll = false;
@@ -427,7 +424,6 @@ void MatchController::startTwoPlayers()
 {
     ++m_matchGeneration;
     m_aiThinking = false;
-    m_diceTimer.stop();
     m_isRolling = false;
     m_cinematicActive = false;
     m_hasPendingRoll = false;
@@ -482,7 +478,6 @@ void MatchController::resumeSavedMatch()
 
     ++m_matchGeneration;
     m_aiThinking = false;
-    m_diceTimer.stop();
     m_isRolling = false;
     m_cinematicActive = false;
     m_hasPendingRoll = false;
@@ -588,7 +583,6 @@ void MatchController::rollDice()
     // Luxurious, readable stone-weight throw: 3.45s VSync golf-orbit shot, 2.45s fixed camera.
     m_diceAnimDurationSec = m_reducedMotion ? 0.35f : (wantCinematic ? 3.45f : 2.45f);
     m_diceElapsedSec = 0.0f;
-    m_diceClock.start();
     updateDicePoses(0.0f, 0.0f);
 
     m_feedbackMessage = QStringLiteral("%1 casts the dice...").arg(sideName(roller));
@@ -628,23 +622,16 @@ void MatchController::stepDiceFrame(float dtSeconds)
         finishRollAnimation();
 }
 
-void MatchController::onDiceTick()
-{
-    // Kept unused for VSync FrameAnimation mode (no QTimer beat jitter!).
-}
-
 void MatchController::skipDiceAnimation()
 {
     if (!m_isRolling)
         return;
-    m_diceTimer.stop();
     updateDicePoses(1.0f, 1.0f);
     finishRollAnimation();
 }
 
 void MatchController::finishRollAnimation()
 {
-    m_diceTimer.stop();
     m_isRolling = false;
     m_cinematicActive = false;
 

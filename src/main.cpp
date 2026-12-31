@@ -1,3 +1,5 @@
+#include "capture.h"
+
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -10,6 +12,10 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("RoyalGameOfUr"));
     QCoreApplication::setOrganizationName(QStringLiteral("RoyalGameOfUr"));
+
+    const auto arguments = app.arguments().mid(1);
+    if (arguments.value(0) == "--capture" || arguments.value(0) == "--capture-grid")
+        return captureScene(arguments);
 
     QQmlApplicationEngine engine;
     engine.loadFromModule("RoyalGameOfUr", "Main");

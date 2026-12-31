@@ -66,6 +66,33 @@ void test_dice_simulation_all_16_patterns()
     }
 }
 
+void test_dice_frame_pacing()
+{
+    QTemporaryDir tempDir;
+    check(tempDir.isValid(), "Created save directory for frame pacing");
+    for (int fps : {30, 60, 144}) {
+        MatchController ctrl;
+        ctrl.setSaveDirectory(tempDir.path());
+        ctrl.startTwoPlayers();
+        ctrl.rollDice();
+        const int total = ctrl.lastRollTotal();
+        const float dt = 1.0f / fps;
+        for (int i = 0; i < fps; ++i)
+            ctrl.stepDiceFrame(dt);
+        check(std::abs(ctrl.diceAnimProgress() - 1.0f / 3.45f) < 0.0001f,
+              "One second of frames advances the same fraction of the cinematic at every refresh rate");
+        int frames = fps;
+        while (ctrl.isRolling() && frames < 4 * fps) {
+            ctrl.stepDiceFrame(dt);
+            ++frames;
+        }
+        check(std::abs(frames * dt - 3.45f) <= dt + 0.0001f, "Roll ends within one frame of its duration");
+        check(!ctrl.isRolling() && ctrl.diceAnimProgress() == 1.0f, "Roll reaches the final pose");
+        ctrl.stepDiceFrame(dt);
+        check(ctrl.lastRollTotal() == total && ctrl.canRoll(), "Extra frames preserve the opening roll");
+    }
+}
+
 void test_controller_skip_and_save_resume()
 {
     QTemporaryDir tempDir;
@@ -199,6 +226,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("RoyalGameOfUrTest"));
 
     test_dice_simulation_all_16_patterns();
+    test_dice_frame_pacing();
     test_controller_skip_and_save_resume();
     test_capture_clicking_opponent_counter();
 

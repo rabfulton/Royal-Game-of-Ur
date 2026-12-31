@@ -44,12 +44,14 @@ endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Quick3D Multimedia)
 qt_standard_project_setup(REQUIRES 6.8)
-qt_add_executable(royal-game-of-ur WIN32 src/main.cpp)
+qt_add_executable(royal-game-of-ur WIN32 src/main.cpp src/capture.cpp)
 set(music_dir "${CMAKE_CURRENT_SOURCE_DIR}/assets/music")
 set(music_files courtyard.wav opening.wav crossing.wav homeward.wav victory.wav cast.wav)
 list(TRANSFORM music_files PREPEND "${music_dir}/")
 qt_add_resources(royal-game-of-ur music PREFIX "/music" BASE "${music_dir}" FILES ${music_files})
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(qml/Capture.qml PROPERTIES QT_RESOURCE_ALIAS Capture.qml)
+set_source_files_properties(qml/EnvironmentPresets.js PROPERTIES QT_RESOURCE_ALIAS EnvironmentPresets.js)
 set_source_files_properties(qml/BoardScene.qml PROPERTIES QT_RESOURCE_ALIAS BoardScene.qml)
 set_source_files_properties(qml/MesopotamiaBackdrop.qml PROPERTIES QT_RESOURCE_ALIAS MesopotamiaBackdrop.qml)
 set_source_files_properties(qml/HudOverlay.qml PROPERTIES QT_RESOURCE_ALIAS HudOverlay.qml)
@@ -71,6 +73,8 @@ qt_add_qml_module(royal-game-of-ur
         src/presentation/match_controller.h
     QML_FILES
         qml/Main.qml
+        qml/Capture.qml
+        qml/EnvironmentPresets.js
         qml/BoardScene.qml
         qml/MesopotamiaBackdrop.qml
         qml/HudOverlay.qml

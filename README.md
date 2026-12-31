@@ -19,7 +19,27 @@ ctest --test-dir build --output-on-failure
 ./build/royal-game-of-ur
 ```
 
-Run `./build/royal-game-of-ur`
+## Graphics and comparisons
+
+Use **Settings → Graphics** during a match and press **F3** to toggle the frame rate and frame time. Medium is the default for each session. Press **Escape** during a camera move or dice throw to skip it.
+
+| Quality | Rendering |
+| --- | --- |
+| Low | 2× MSAA, medium shadow maps, no ambient occlusion or vignette |
+| Medium | 4× MSAA, softer shadows, ambient occlusion and a subtle vignette |
+| High | Higher shadow and occlusion quality, highlight bloom and depth of field for Inspect, the title reel and cinematic throws |
+
+Run these commands on a graphical desktop. The capture window uses the fixed preview dice, freezes the lamp and hides the interface. It never starts a match or writes a save.
+
+```sh
+./build/royal-game-of-ur --capture-grid
+./build/royal-game-of-ur --capture-grid screenshots/high high 2560x1440
+./build/royal-game-of-ur --capture lamplit inspect screenshots/lamp.png high 1920x1080
+```
+
+The first command writes 15 images at 1920×1080 and a labelled `screenshots/grid.png`. Pass a different directory for each comparison to keep previous results. Both commands accept an optional quality (`low`, `medium`, `high`) and pixel size after the output path. For single images, choose a setting (`courtyard`, `terrace`, `dusk`, `lamplit`, `museum`) and a camera (`table`, `overhead`, `inspect`).
+
+Tune the five lighting setups in [EnvironmentPresets.js](qml/EnvironmentPresets.js). The generated mudbrick and reed maps are reserved for future scenery. The old sky gradients remain as source references. None of these six PNGs are packaged in the game.
 
 ## Windows build
 

@@ -2,23 +2,20 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick3D
 
-// Natural unstained weathered cedar table + foreground setting props.
-// Distant Mesopotamian architecture and atmosphere are rendered via 360-degree Nano Banana
-// equirectangular panoramas in SceneEnvironment.lightProbe/SkyBox for photorealism and IBL.
-// environmentSetting: 0 = Courtyard, 1 = River Terrace, 2 = Dusk Workshop, 3 = Lamplit Room, 4 = Museum
+// Table and foreground props. BoardScene renders the distant panorama.
 Node {
     id: envRoot
 
-    required property int environmentSetting
+    required property var preset
     required property bool reducedMotion
 
-    readonly property bool isDusk: environmentSetting === 2
-    readonly property bool isLamplit: environmentSetting === 3
-    readonly property bool isMuseum: environmentSetting === 4
+    readonly property bool isDusk: preset.panorama === "dusk"
+    readonly property bool isLamplit: preset.panorama === "lamplit"
+    readonly property bool isMuseum: !preset.panorama
 
     PrincipledMaterial {
         id: matWeatheredTable
-        baseColor: envRoot.isMuseum ? "#6e655c" : "#f7ecde"
+        baseColor: envRoot.preset.tableTint
         baseColorMap: Texture {
             source: "qrc:/textures/Table_albedo.png"
             scaleU: 1.4
@@ -33,7 +30,7 @@ Node {
             generateMipmaps: true
             mipFilter: Texture.Linear
         }
-        normalStrength: envRoot.isMuseum ? 0.30 : 0.88
+        normalStrength: envRoot.preset.tableRelief
         roughnessMap: Texture {
             source: "qrc:/textures/Table_roughness.png"
             scaleU: 1.4
@@ -192,20 +189,19 @@ Node {
 
         PointLight {
             position: Qt.vector3d(16, 48, 8)
-            color: "#ffa64d"
-            brightness: 15.0
-            constantFade: 1.0
-            linearFade: 0.004
-            quadraticFade: 0.000018
+            property real flicker: 1.0
+            color: envRoot.preset.lampColor ?? "white"
+            brightness: (envRoot.preset.lampPower ?? 0) * (envRoot.reducedMotion ? 1 : flicker)
+            quadraticFade: envRoot.preset.lampFalloff ?? 0
             castsShadow: false
 
-            SequentialAnimation on brightness {
+            SequentialAnimation on flicker {
                 running: envRoot.isLamplit && !envRoot.reducedMotion
                 loops: Animation.Infinite
-                NumberAnimation { from: 14.2; to: 16.4; duration: 420; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 16.4; to: 13.6; duration: 310; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 13.6; to: 15.8; duration: 540; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 15.8; to: 14.2; duration: 380; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.96; to: 1.08; duration: 420; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 1.08; to: 0.92; duration: 310; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.92; to: 1.05; duration: 540; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 1.05; to: 0.96; duration: 380; easing.type: Easing.InOutSine }
             }
         }
     }

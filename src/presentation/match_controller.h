@@ -7,11 +7,9 @@
 #include "sound_engine.h"
 
 #include <QAbstractListModel>
-#include <QElapsedTimer>
 #include <QObject>
 #include <QQuaternion>
 #include <QString>
-#include <QTimer>
 #include <QVariantList>
 #include <QVector3D>
 #include <QtQml/qqmlregistration.h>
@@ -259,7 +257,6 @@ private:
     void syncCountersFromPosition();
     void refreshCounterSelectability();
     void updateDicePoses(float physicsT, float shotS);
-    void onDiceTick();
     void finishRollAnimation();
     void commitMove(const ur::Move &move);
     void scheduleAiIfNeeded();
@@ -293,8 +290,6 @@ private:
     QVector3D m_cinematicCamPos{32.0f, 255.0f, 255.0f};
     QVector3D m_cinematicCamTarget{2.0f, 10.0f, 12.0f};
     float m_cinematicCamFov{38.0f};
-    QTimer m_diceTimer;
-    QElapsedTimer m_diceClock;
     bool m_isRolling{false};
     bool m_cinematicActive{false};
     float m_diceAnimProgress{1.0f};

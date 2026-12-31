@@ -10,6 +10,7 @@ Item {
     signal presetRequested(string preset)
     signal openRules()
 
+    property int graphicsQuality: 1
     property bool settingsOpen: false
 
     visible: !match.inTitleScreen
@@ -108,6 +109,7 @@ Item {
 
     // --- Settings Popover ---
     Rectangle {
+        z: 1
         visible: hudRoot.settingsOpen
         anchors.top: topBar.bottom
         anchors.topMargin: 8
@@ -155,6 +157,29 @@ Item {
                             selected: hudRoot.match.environmentSetting === index
                             onClicked: hudRoot.match.environmentSetting = index
                         }
+                    }
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: 5
+                Text {
+                    width: 65
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Graphics")
+                    color: "#dfd1bc"
+                    font.pixelSize: 12
+                }
+                Repeater {
+                    model: [qsTr("Low"), qsTr("Medium"), qsTr("High")]
+                    delegate: HudChip {
+                        required property string modelData
+                        required property int index
+                        width: (parent.width - 80) / 3
+                        label: modelData
+                        selected: hudRoot.graphicsQuality === index
+                        onClicked: hudRoot.graphicsQuality = index
                     }
                 }
             }

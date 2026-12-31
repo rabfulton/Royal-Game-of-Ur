@@ -1,52 +1,95 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick3D
+import QtQuick3D.Helpers
 import RoyalGameOfUr
+import "EnvironmentPresets.js" as Environments
 
 Item {
     id: sceneRoot
 
     required property MatchController match
+    readonly property var environmentPreset: Environments.settings[match.environmentSetting]
+    property int graphicsQuality: 1
+    readonly property bool lowQuality: graphicsQuality === 0
+    readonly property bool highQuality: graphicsQuality === 2
+    readonly property alias renderStats: view3d.renderStats
     // "table", "overhead", "inspect"
     property string cameraPreset: "table"
     property bool openingIntroActive: true
 
-    // Free orbit/zoom state (also adjustable by right-drag / scroll in table view).
-    // 34 deg default table pitch reveals the Mesopotamian courtyard & Ziggurat behind the board!
-    property real orbitYaw: 8.0
-    property real orbitPitch: 34.0
-    property real orbitDistance: 365.0
-    property vector3d orbitFocus: Qt.vector3d(2, 10, 10)
+    // Fit the two reserve rows between the HUD bars, using the extra room on larger displays.
+    // A 38 degree vertical field of view needs about 400 mm of distance for the
+    // 274 mm across the two outer rims. Leave 88 px above and below for the HUD.
+    readonly property real tableDistance: Math.max(373, 625 * height / Math.max(1, width))
+    readonly property real overheadDistance: 12 + 400 / (1 - 176 / Math.max(600, height))
+    property real orbitYaw: 4
+    property real orbitPitch: 37
+    property real zoom: 1
+    readonly property real presetDistance: cameraPreset === "table" ? tableDistance
+                                        : cameraPreset === "overhead" ? overheadDistance : 240
+    property real orbitDistance: Math.max(70, Math.min(1450, zoom * presetDistance))
+    property vector3d orbitFocus: cameraPreset === "table" ? Qt.vector3d(2, 10, 33)
+                                : cameraPreset === "overhead" ? Qt.vector3d(2, 14, 9)
+                                : Qt.vector3d(-10, 16, 4)
 
     function setPreset(preset) {
         openingIntroActive = false
         cameraPreset = preset
-        if (preset === "table") {
-            orbitYaw = 8.0
-            orbitPitch = 34.0
-            orbitDistance = 365.0
-            orbitFocus = Qt.vector3d(2, 10, 10)
-        } else if (preset === "overhead") {
-            orbitYaw = 0.0
-            orbitPitch = 84.0
-            orbitDistance = 408.0
-            orbitFocus = Qt.vector3d(2, 14, 10)
-        } else if (preset === "inspect") {
-            orbitYaw = 18.0
-            orbitPitch = 14.0
-            orbitDistance = 240.0
-            orbitFocus = Qt.vector3d(-10, 16, 4)
-        }
+        zoom = 1
+        orbitYaw = preset === "table" ? 4 : preset === "overhead" ? 0 : 18
+        orbitPitch = preset === "table" ? 37 : preset === "overhead" ? 84 : 14
     }
 
     function skipOpening() {
         openingIntroActive = false
     }
 
-    // Two-player optional 180-degree board turn.
-    readonly property real flipYawOffset: (!match.inTitleScreen && !match.vsComputer
-                                           && match.flipBoardTwoPlayer && match.activeSide === 0)
-                                          ? 180.0 : 0.0
+    // Rotate the focus with the camera so the near reserve keeps its clearance on both sides.
+    property real flipYawOffset: !match.inTitleScreen && !match.vsComputer
+                                 && match.flipBoardTwoPlayer && match.activeSide === 0 ? 180 : 0
+    readonly property vector3d viewFocus: {
+        const angle = flipYawOffset * Math.PI / 180
+        return Qt.vector3d(orbitFocus.x * Math.cos(angle) + orbitFocus.z * Math.sin(angle),
+                           orbitFocus.y, orbitFocus.z * Math.cos(angle) - orbitFocus.x * Math.sin(angle))
+    }
+
+    // Interpolate the orbit parameters to keep the camera clear of the board during a half-turn.
+    readonly property bool animateCamera: !match.reducedMotion && !dragHandler.dragging
+                                           && !match.cinematicCameraActive && !titleReelActive
+    function finishCameraMotion() {
+        for (const animation of [turn, yaw, pitch, distance, focusMove]) {
+            if (animation.running)
+                animation.complete()
+        }
+    }
+    readonly property bool cameraMoving: turn.running || yaw.running || pitch.running
+                                         || distance.running || focusMove.running
+    onAnimateCameraChanged: {
+        if (!animateCamera && cameraMoving)
+            finishCameraMotion()
+    }
+
+    Behavior on flipYawOffset {
+        enabled: sceneRoot.animateCamera
+        NumberAnimation { id: turn; duration: 900; easing.type: Easing.InOutCubic }
+    }
+    Behavior on orbitYaw {
+        enabled: sceneRoot.animateCamera
+        RotationAnimation { id: yaw; duration: 520; direction: RotationAnimation.Shortest; easing.type: Easing.OutCubic }
+    }
+    Behavior on orbitPitch {
+        enabled: sceneRoot.animateCamera
+        NumberAnimation { id: pitch; duration: 520; easing.type: Easing.OutCubic }
+    }
+    Behavior on orbitDistance {
+        enabled: sceneRoot.animateCamera
+        NumberAnimation { id: distance; duration: 520; easing.type: Easing.OutCubic }
+    }
+    Behavior on orbitFocus {
+        enabled: sceneRoot.animateCamera
+        Vector3dAnimation { id: focusMove; duration: 520; easing.type: Easing.OutCubic }
+    }
 
     // =========================================================================
     // TITLE-SCREEN CINEMATIC SHOWCASE REEL
@@ -124,7 +167,7 @@ Item {
     readonly property vector3d userCameraTarget: {
         const lookUpDeg = Math.max(0.0, 5.5 - orbitPitch)
         const lookUpOffset = orbitDistance * Math.tan(lookUpDeg * Math.PI / 180.0)
-        return Qt.vector3d(orbitFocus.x, orbitFocus.y + lookUpOffset, orbitFocus.z)
+        return Qt.vector3d(viewFocus.x, viewFocus.y + lookUpOffset, viewFocus.z)
     }
 
     readonly property vector3d userCameraPos: {
@@ -132,14 +175,13 @@ Item {
         const camElevDeg = Math.max(5.5, Math.min(86.0, orbitPitch))
         const pitchRad = camElevDeg * Math.PI / 180.0
         const horiz = orbitDistance * Math.cos(pitchRad)
-        const y = Math.max(22.0, orbitFocus.y + orbitDistance * Math.sin(pitchRad))
-        const x = orbitFocus.x + horiz * Math.sin(yawRad)
-        const z = orbitFocus.z + horiz * Math.cos(yawRad)
+        const y = Math.max(22.0, viewFocus.y + orbitDistance * Math.sin(pitchRad))
+        const x = viewFocus.x + horiz * Math.sin(yawRad)
+        const z = viewFocus.z + horiz * Math.cos(yawRad)
         return Qt.vector3d(x, y, z)
     }
 
-    // VSync-locked frame driver for buttery-smooth 60/120/144 Hz dice physics, golf-broadcast camera,
-    // AND the slow-gliding title screen showcase reel!
+    // This is the only clock driving the dice and their camera.
     FrameAnimation {
         running: sceneRoot.match.isRolling || sceneRoot.titleReelActive
         onTriggered: {
@@ -150,38 +192,25 @@ Item {
         }
     }
 
-    // Smoothly interpolated user camera (only active during table/overhead/inspect play).
-    property vector3d smoothedUserPos: userCameraPos
-    property vector3d smoothedUserTarget: userCameraTarget
-
-    Behavior on smoothedUserPos {
-        enabled: !sceneRoot.match.reducedMotion && !dragHandler.dragging
-                 && !sceneRoot.match.cinematicCameraActive && !sceneRoot.titleReelActive
-        Vector3dAnimation { duration: 540; easing.type: Easing.OutCubic }
-    }
-    Behavior on smoothedUserTarget {
-        enabled: !sceneRoot.match.reducedMotion && !dragHandler.dragging
-                 && !sceneRoot.match.cinematicCameraActive && !sceneRoot.titleReelActive
-        Vector3dAnimation { duration: 500; easing.type: Easing.OutCubic }
-    }
-
-    // Keep MatchController anchored to the player's exact current camera so cinematic dice shots
-    // dive seamlessly from — and glide seamlessly back to — this exact viewpoint!
+    // Start each throw at the current orbit position, including after a skipped transition.
     function syncUserAnchor() {
         if (!match.cinematicCameraActive)
-            match.updateUserCameraAnchor(smoothedUserPos, smoothedUserTarget, 38.0)
+            match.updateUserCameraAnchor(userCameraPos, userCameraTarget, 38.0)
     }
-    onSmoothedUserPosChanged: syncUserAnchor()
-    onSmoothedUserTargetChanged: syncUserAnchor()
+    onUserCameraPosChanged: syncUserAnchor()
+    onUserCameraTargetChanged: syncUserAnchor()
+    Connections {
+        target: sceneRoot.match
+        function onRollingChanged() { sceneRoot.syncUserAnchor() }
+    }
     Component.onCompleted: syncUserAnchor()
 
-    // Live camera outputs: zero competing QML Behavior during cinematic or title showcase shots!
     readonly property vector3d finalCamPos: match.cinematicCameraActive
                                             ? match.cinematicCamPos
-                                            : (titleReelActive ? titleShotState.pos : smoothedUserPos)
+                                            : (titleReelActive ? titleShotState.pos : userCameraPos)
     readonly property vector3d finalCamTarget: match.cinematicCameraActive
                                                ? match.cinematicCamTarget
-                                               : (titleReelActive ? titleShotState.tgt : smoothedUserTarget)
+                                               : (titleReelActive ? titleShotState.tgt : userCameraTarget)
     readonly property real finalCamFov: match.cinematicCameraActive
                                         ? match.cinematicCamFov
                                         : (titleReelActive ? titleShotState.fov : 38.0)
@@ -217,29 +246,8 @@ Item {
     }
 
     Texture {
-        id: skyCourtyardTex
-        source: "qrc:/textures/Backdrop_courtyard.jpg"
-        mipFilter: Texture.None
-        magFilter: Texture.Linear
-        minFilter: Texture.Linear
-    }
-    Texture {
-        id: skyTerraceTex
-        source: "qrc:/textures/Backdrop_river_terrace.jpg"
-        mipFilter: Texture.None
-        magFilter: Texture.Linear
-        minFilter: Texture.Linear
-    }
-    Texture {
-        id: skyDuskTex
-        source: "qrc:/textures/Backdrop_dusk.jpg"
-        mipFilter: Texture.None
-        magFilter: Texture.Linear
-        minFilter: Texture.Linear
-    }
-    Texture {
-        id: skyLamplitTex
-        source: "qrc:/textures/Backdrop_lamplit.jpg"
+        id: panorama
+        source: sceneRoot.environmentPreset.panorama ? "qrc:/textures/Backdrop_" + sceneRoot.environmentPreset.panorama + ".jpg" : ""
         mipFilter: Texture.None
         magFilter: Texture.Linear
         minFilter: Texture.Linear
@@ -250,32 +258,44 @@ Item {
         anchors.fill: parent
         camera: mainCamera
 
-        environment: SceneEnvironment {
-            // Use lightProbe purely for silky PBR IBL reflections while our custom SkyDome mesh
-            // renders the visible 4K panorama at full native pixel sharpness (zero cubemap downsampling!).
+        environment: ExtendedSceneEnvironment {
             backgroundMode: SceneEnvironment.Color
             clearColor: "#1b1816"
-            lightProbe: {
-                switch (sceneRoot.match.environmentSetting) {
-                case 0: return skyCourtyardTex
-                case 1: return skyTerraceTex
-                case 2: return skyDuskTex
-                case 3: return skyLamplitTex
-                default: return null
-                }
-            }
+            lightProbe: sceneRoot.environmentPreset.panorama ? panorama : null
             probeOrientation: Qt.vector3d(0, 180, 0)
-            probeExposure: {
-                switch (sceneRoot.match.environmentSetting) {
-                case 0: return 0.86
-                case 1: return 0.90
-                case 2: return 0.68
-                case 3: return 0.56
-                default: return 1.0
-                }
-            }
+            probeExposure: sceneRoot.environmentPreset.probeExposure
             antialiasingMode: SceneEnvironment.MSAA
-            antialiasingQuality: SceneEnvironment.High
+            antialiasingQuality: sceneRoot.lowQuality ? SceneEnvironment.Medium : SceneEnvironment.High
+            specularAAEnabled: true
+            aoEnabled: !sceneRoot.lowQuality
+            aoDistance: 12
+            aoStrength: 46
+            aoBias: 0.35
+            aoSoftness: 50
+            aoSampleRate: sceneRoot.highQuality ? 3 : 2
+            aoDither: true
+
+            exposure: sceneRoot.environmentPreset.exposure
+            whitePoint: sceneRoot.environmentPreset.whitePoint
+            colorAdjustmentsEnabled: true
+            adjustmentSaturation: sceneRoot.environmentPreset.saturation
+            vignetteEnabled: !sceneRoot.lowQuality
+            vignetteColor: "#180f0a"
+            vignetteStrength: 16.0
+            vignetteRadius: 0.095
+
+            glowEnabled: sceneRoot.highQuality
+            glowHDRMinimumValue: 2.0
+            glowIntensity: 0.14
+            glowBlendMode: ExtendedSceneEnvironment.Screen
+
+            // Keep the playing surface sharp through normal turns and overhead views.
+            depthOfFieldEnabled: sceneRoot.highQuality && (sceneRoot.titleReelActive
+                                 || sceneRoot.match.cinematicCameraActive
+                                 || sceneRoot.cameraPreset === "inspect")
+            depthOfFieldFocusDistance: sceneRoot.finalCamPos.minus(sceneRoot.finalCamTarget).length()
+            depthOfFieldFocusRange: sceneRoot.match.cinematicCameraActive ? 85 : 155
+            depthOfFieldBlurAmount: 2.5
             tonemapMode: SceneEnvironment.TonemapModeAces
         }
 
@@ -297,68 +317,32 @@ Item {
             }
         }
 
-        // Primary key light — raking 3/4 back-side golden sunlight shines ACROSS the board toward
-        // the camera so the shell, lapis, limestone, and cedar normal maps catch specular relief
-        // immediately from the default Table View (and matches the sun position in the panoramas!).
         DirectionalLight {
-            eulerRotation: {
-                switch (sceneRoot.match.environmentSetting) {
-                case 1: return Qt.vector3d(-25, 140, 0)   // River Terrace sun raking from back-right
-                case 2: return Qt.vector3d(-17, -148, 0)  // Dusk low dramatic raking sunset from back-left
-                case 3: return Qt.vector3d(-28, -135, 0)  // Lamplit warm directional glow from lamp corner
-                case 4: return Qt.vector3d(-44, -140, 0)  // Museum studio key light showing plaque relief
-                default: return Qt.vector3d(-23, -142, 0) // Courtyard golden afternoon sun from back-left
-                }
-            }
-            brightness: {
-                switch (sceneRoot.match.environmentSetting) {
-                case 0: return 1.58
-                case 1: return 1.62
-                case 2: return 1.72
-                case 3: return 0.78
-                default: return 1.32
-                }
-            }
-            color: {
-                switch (sceneRoot.match.environmentSetting) {
-                case 1: return "#ffe0aa"
-                case 2: return "#ff9b47"
-                case 3: return "#ff9436"
-                case 4: return "#fff1db"
-                default: return "#ffd699"
-                }
-            }
-            ambientColor: {
-                switch (sceneRoot.match.environmentSetting) {
-                case 1: return "#6e5940"
-                case 2: return "#4a332b"
-                case 3: return "#291b11"
-                case 4: return "#5e574f"
-                default: return "#6b543c"
-                }
-            }
+            eulerRotation: sceneRoot.environmentPreset.keyRotation
+            brightness: sceneRoot.environmentPreset.keyPower
+            color: sceneRoot.environmentPreset.keyColor
+            ambientColor: sceneRoot.environmentPreset.ambient
             castsShadow: true
-            shadowMapQuality: Light.ShadowMapQualityVeryHigh
-            shadowFactor: sceneRoot.match.environmentSetting === 3 ? 78 : 72
+            shadowMapQuality: sceneRoot.lowQuality ? Light.ShadowMapQualityMedium
+                              : (sceneRoot.highQuality ? Light.ShadowMapQualityVeryHigh : Light.ShadowMapQualityHigh)
+            softShadowQuality: sceneRoot.lowQuality ? Light.PCF4 : (sceneRoot.highQuality ? Light.PCF16 : Light.PCF8)
+            pcfFactor: 0.65
+            shadowFactor: sceneRoot.environmentPreset.shadow
             shadowMapFar: 540
-            shadowBias: 1.0
-            shadowFilter: 6
+            shadowBias: 0.3
         }
 
-        // Warm sandstone courtyard bounce fill (softens shadows without cooling the scene)
+        // Diffuse bounce and grazing light on the inlay bevels.
         DirectionalLight {
             eulerRotation: Qt.vector3d(-28, 38, 0)
-            color: sceneRoot.match.environmentSetting === 2 ? "#c98b6b"
-                   : (sceneRoot.match.environmentSetting === 3 ? "#8c5b38"
-                      : (sceneRoot.match.environmentSetting === 4 ? "#e6dfd5" : "#f2d6b3"))
-            brightness: sceneRoot.match.environmentSetting === 3 ? 0.22 : 0.36
+            color: sceneRoot.environmentPreset.fillColor
+            brightness: sceneRoot.environmentPreset.fillPower
         }
 
-        // Low warm grazing accent to pick up the opposite bevels of carved plaques and counters
         DirectionalLight {
             eulerRotation: Qt.vector3d(-14, 132, 0)
-            color: sceneRoot.match.environmentSetting === 4 ? "#f5ebd8" : "#ffbe73"
-            brightness: sceneRoot.match.environmentSetting === 3 ? 0.24 : 0.34
+            color: sceneRoot.environmentPreset.rimColor
+            brightness: sceneRoot.environmentPreset.rimPower
         }
 
         // Shared geometries and PBR inlay materials (crisp relief on board inlays, steady low shimmer on dice).
@@ -369,7 +353,7 @@ Item {
 
         // Crisp full-resolution 360-degree panorama dome centered on the camera (no cubemap blockiness!).
         Model {
-            visible: sceneRoot.match.environmentSetting < 4
+            visible: !!sceneRoot.environmentPreset.panorama
             geometry: skyDomeGeo
             position: mainCamera.position
             castsShadows: false
@@ -377,15 +361,7 @@ Item {
             materials: PrincipledMaterial {
                 lighting: PrincipledMaterial.NoLighting
                 cullMode: PrincipledMaterial.NoCulling
-                baseColorMap: {
-                    switch (sceneRoot.match.environmentSetting) {
-                    case 0: return skyCourtyardTex
-                    case 1: return skyTerraceTex
-                    case 2: return skyDuskTex
-                    case 3: return skyLamplitTex
-                    default: return null
-                    }
-                }
+                baseColorMap: panorama
             }
         }
 
@@ -495,7 +471,7 @@ Item {
 
         // Weathered ancient cedar table + foreground setting props.
         MesopotamiaBackdrop {
-            environmentSetting: sceneRoot.match.environmentSetting
+            preset: sceneRoot.environmentPreset
             reducedMotion: sceneRoot.match.reducedMotion
         }
 
@@ -631,7 +607,7 @@ Item {
                     scale: Qt.vector3d(0.32 + pieceNode.hopLift * 0.006,
                                        0.32 + pieceNode.hopLift * 0.006,
                                        1.0)
-                    opacity: Math.max(0.22, 0.92 - pieceNode.hopLift * 0.032)
+                    opacity: Math.max(0.15, (sceneRoot.lowQuality ? 0.92 : 0.48) - pieceNode.hopLift * 0.024)
                     castsShadows: false
                     receivesShadows: false
                     materials: [matContactShadow]
@@ -697,6 +673,18 @@ Item {
                     running: dieNode.showScoreEffect && !sceneRoot.match.reducedMotion
                     loops: Animation.Infinite
                     from: 0; to: 360; duration: 16000
+                }
+
+                // A die has a small footprint, especially in the low cinematic camera.
+                Model {
+                    source: "#Rectangle"
+                    y: 0.12 - dieNode.y
+                    eulerRotation.x: -90
+                    scale: Qt.vector3d(0.25, 0.25, 1)
+                    opacity: Math.max(0, 0.9 - dieNode.y * 0.05)
+                    castsShadows: false
+                    receivesShadows: false
+                    materials: [matContactShadow]
                 }
 
                 // Soft feathered 8-lobed golden rosette caustic gliding across the wood grain.
@@ -854,7 +842,8 @@ Item {
                 return
             sceneRoot.openingIntroActive = false
             const factor = wheel.angleDelta.y > 0 ? 0.88 : 1.14
-            sceneRoot.orbitDistance = Math.max(70.0, Math.min(1450.0, sceneRoot.orbitDistance * factor))
+            const next = sceneRoot.zoom * factor * sceneRoot.presetDistance
+            sceneRoot.zoom = Math.max(70, Math.min(1450, next)) / sceneRoot.presetDistance
         }
     }
 }
