@@ -59,6 +59,75 @@ def _compute_tangents(positions, normals, uvs, group_indices):
     return tangents
 
 
+def _cull_buried_triangles(stem, positions, normals, uvs, group_lists):
+    """Strip triangles strictly buried inside solid Board and Table meshes."""
+    if stem not in ("Board", "Table"):
+        return positions, normals, uvs, group_lists
+
+    filtered_groups = []
+    for g_idx, grp in enumerate(group_lists):
+        kept = []
+        for k in range(0, len(grp), 3):
+            i0, i1, i2 = grp[k], grp[k + 1], grp[k + 2]
+            p0, p1, p2 = positions[i0], positions[i1], positions[i2]
+            n0, n1, n2 = normals[i0], normals[i1], normals[i2]
+            cx = (p0[0] + p1[0] + p2[0]) / 3.0
+            cy = (p0[1] + p1[1] + p2[1]) / 3.0
+            cz = (p0[2] + p1[2] + p2[2]) / 3.0
+            nx = (n0[0] + n1[0] + n2[0]) / 3.0
+            ny = (n0[1] + n1[1] + n2[1]) / 3.0
+            nz = (n0[2] + n1[2] + n2[2]) / 3.0
+
+            if stem == "Board":
+                # Downward undersides buried in the board or resting flat on y=0.
+                if ny < -0.5:
+                    continue
+                # Buried 0.12 mm vertical cylinder walls of filled incisions (subset 5).
+                if g_idx == 5 and abs(ny) < 0.5:
+                    continue
+                # Inward-facing backs of side-wall inlay tiles (subsets 2, 3, 4).
+                if g_idx in (2, 3, 4) and cy < 22.8 and abs(ny) < 0.5:
+                    if (
+                        (cx < -149.0 and nx > 0.5)
+                        or (cx > 149.0 and nx < -0.5)
+                        or (cz > 53.5 and nz < -0.5)
+                        or (cz < -53.5 and nz > 0.5)
+                        or (-1.0 < cx < 72.0 and cz > 27.0 and nz < -0.5)
+                        or (-1.0 < cx < 72.0 and cz < -27.0 and nz > 0.5)
+                        or (-2.0 < cx < 1.0 and abs(cz) > 28.0 and nx < -0.5)
+                        or (70.0 < cx < 73.0 and abs(cz) > 28.0 and nx > 0.5)
+                    ):
+                        continue
+            elif stem == "Table" and g_idx == 1:
+                # Underside of tabletop planks (y=-36..-34) and buried lower plank seams;
+                # camera y is clamped >= 22 mm so these can never be seen.
+                if ny < -0.5:
+                    continue
+                if abs(ny) <= 0.5 and abs(cx) <= 433.0 and abs(cz) <= 280.0 and cy <= -10.0:
+                    continue
+
+            kept.extend((i0, i1, i2))
+        filtered_groups.append(kept)
+
+    # Compact unreferenced vertices so vertex buffers stay tight.
+    remap = {}
+    new_pos, new_nrm, new_uv = [], [], []
+    compacted_groups = []
+    for grp in filtered_groups:
+        out = []
+        for idx in grp:
+            mapped = remap.get(idx)
+            if mapped is None:
+                mapped = len(new_pos)
+                remap[idx] = mapped
+                new_pos.append(positions[idx])
+                new_nrm.append(normals[idx])
+                new_uv.append(uvs[idx])
+            out.append(mapped)
+        compacted_groups.append(out)
+    return new_pos, new_nrm, new_uv, compacted_groups
+
+
 def pack(path, output, materials):
     raw = path.read_bytes()
     magic, version, size, length, chunk = struct.unpack_from("<4sIII4s", raw)
@@ -118,6 +187,9 @@ def pack(path, output, materials):
                 assert i + offset < len(positions)
                 grp.append(i + offset)
 
+    positions, normals, uvs, group_lists = _cull_buried_triangles(
+        path.stem, positions, normals, uvs, group_lists
+    )
     tangents = _compute_tangents(positions, normals, uvs, group_lists)
 
     vertices = bytearray()

@@ -69,20 +69,40 @@ Node {
         specularAmount: 0.28
     }
 
+    Texture {
+        id: clayTex
+        source: "qrc:/textures/Clay.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+    Texture {
+        id: linenTex
+        source: "qrc:/textures/Linen.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+    Texture {
+        id: shellWornTex
+        source: "qrc:/textures/Rivershell_worn.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+    Texture {
+        id: lapisWornTex
+        source: "qrc:/textures/Lapis_worn.png"
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
+
     component Surface: PrincipledMaterial {
-        id: parentMaterial
-        required property string image
-        baseColorMap: Texture {
-            source: "qrc:/textures/" + parentMaterial.image + ".png"
-            generateMipmaps: true
-            mipFilter: Texture.Linear
-        }
+        required property Texture texture
+        baseColorMap: texture
         roughness: 0.78
     }
 
     Surface {
         id: matTerracotta
-        image: "Clay"
+        texture: clayTex
         baseColor: "#df9b6e"
         normalMap: Texture {
             source: "qrc:/textures/Clay_normal.png"
@@ -91,9 +111,9 @@ Node {
         }
         normalStrength: 0.58
     }
-    Surface { id: slip; image: "Clay"; baseColor: "#813f2d" }
-    Surface { id: cord; image: "Clay"; baseColor: "#dfc393" }
-    Surface { id: handle; image: "Table_albedo"; baseColor: "#b67c50"; roughness: 0.54 }
+    Surface { id: slip; texture: clayTex; baseColor: "#813f2d" }
+    Surface { id: cord; texture: clayTex; baseColor: "#dfc393" }
+    Surface { id: handle; texture: tableAlbedoTex; baseColor: "#b67c50"; roughness: 0.54 }
 
     PrincipledMaterial {
         id: matCopper
@@ -130,8 +150,8 @@ Node {
         ]
     }
 
-    Surface { id: amber; image: "Clay"; baseColor: "#ae5626"; roughness: 0.39 }
-    Surface { id: dateSkin; image: "Clay"; baseColor: "#732a18"; roughness: 0.33 }
+    Surface { id: amber; texture: clayTex; baseColor: "#ae5626"; roughness: 0.39 }
+    Surface { id: dateSkin; texture: clayTex; baseColor: "#732a18"; roughness: 0.33 }
     PrincipledMaterial { id: oil; baseColor: "#67350f"; roughness: 0.13 }
     PrincipledMaterial { id: charcoal; baseColor: "#302423" }
 
@@ -143,9 +163,9 @@ Node {
             castsShadows: envRoot.highRelief
             geometry: SetGeometry { asset: "Mat" }
             materials: [
-                Surface { image: "Clay"; baseColor: "#bea065" },
-                Surface { image: "Clay"; baseColor: "#d8ba7a" },
-                Surface { image: "Clay"; baseColor: "#795831" }
+                Surface { texture: clayTex; baseColor: "#bea065" },
+                Surface { texture: clayTex; baseColor: "#d8ba7a" },
+                Surface { texture: clayTex; baseColor: "#795831" }
             ]
         }
         Model {
@@ -175,13 +195,13 @@ Node {
         Model {
             castsShadows: envRoot.highRelief
             geometry: SetGeometry { asset: "ShellBlanks" }
-            materials: Surface { image: "Rivershell_worn"; roughness: 0.38 }
+            materials: Surface { texture: shellWornTex; roughness: 0.38 }
         }
         Model {
             castsShadows: !envRoot.lowQuality
             geometry: SetGeometry { asset: "RawLapis" }
             position: Qt.vector3d(-45, 0, 14)
-            materials: Surface { image: "Lapis_worn"; roughness: 0.44 }
+            materials: Surface { texture: lapisWornTex; roughness: 0.44 }
         }
         Model {
             castsShadows: !envRoot.lowQuality
@@ -201,8 +221,8 @@ Node {
             position: Qt.vector3d(-98, 0, -44)
             eulerRotation.y: 19
             materials: [
-                Surface { image: "Linen"; baseColor: "#dcc5a6"; cullMode: PrincipledMaterial.NoCulling },
-                Surface { image: "Linen"; baseColor: "#673c34"; cullMode: PrincipledMaterial.NoCulling }
+                Surface { texture: linenTex; baseColor: "#dcc5a6"; cullMode: PrincipledMaterial.NoCulling },
+                Surface { texture: linenTex; baseColor: "#673c34"; cullMode: PrincipledMaterial.NoCulling }
             ]
         }
         Model {

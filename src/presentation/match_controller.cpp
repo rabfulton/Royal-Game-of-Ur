@@ -266,26 +266,40 @@ void MatchController::updateDicePoses(float physicsT, float shotS)
     m_cinematicCamTarget = cam.target;
     m_cinematicCamFov = cam.fov;
 
-    QVariantList list;
-    list.reserve(8);
+    static const QString kSide = QStringLiteral("side");
+    static const QString kIndex = QStringLiteral("index");
+    static const QString kPosition = QStringLiteral("position");
+    static const QString kRotation = QStringLiteral("rotation");
+    static const QString kMarked = QStringLiteral("marked");
+    static const QString kActive = QStringLiteral("active");
+
+    const bool fullRefresh = (m_dicePoses.size() != 8) || !m_isRolling || clampedPhys == 0.0f;
+    if (m_dicePoses.size() != 8)
+        m_dicePoses.resize(8);
+
+    int slot = 0;
     for (auto side : {ur::Side::upper, ur::Side::lower}) {
         const std::size_t sIdx = ur::side_index(side);
         const bool isActiveSide = (side == m_activeDiceSide);
+        if (!fullRefresh && !isActiveSide) {
+            slot += 4;
+            continue;
+        }
         const auto poses = isActiveSide ? m_diceSims[sIdx].sample(clampedPhys)
                                         : m_diceSims[sIdx].resting_poses();
-        for (int i = 0; i < 4; ++i) {
+        const bool activeFlag = isActiveSide && m_lastRoll.has_value();
+        for (int i = 0; i < 4; ++i, ++slot) {
             const auto &p = poses[static_cast<std::size_t>(i)];
-            list.append(QVariantMap{
-                {"side", static_cast<int>(sIdx)},
-                {"index", i},
-                {"position", p.position},
-                {"rotation", p.rotation},
-                {"marked", p.marked},
-                {"active", isActiveSide && m_lastRoll.has_value()},
-            });
+            QVariantMap entry;
+            entry.insert(kSide, static_cast<int>(sIdx));
+            entry.insert(kIndex, i);
+            entry.insert(kPosition, p.position);
+            entry.insert(kRotation, p.rotation);
+            entry.insert(kMarked, p.marked);
+            entry.insert(kActive, activeFlag);
+            m_dicePoses[slot] = std::move(entry);
         }
     }
-    m_dicePoses = list;
     emit dicePosesChanged();
 }
 

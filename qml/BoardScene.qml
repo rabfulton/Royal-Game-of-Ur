@@ -362,7 +362,8 @@ Item {
         source: sceneRoot.environmentPreset.panorama
                 ? "qrc:/textures/Backdrop_" + sceneRoot.environmentPreset.panorama + ".jpg"
                 : "qrc:/textures/Studio.png"
-        mipFilter: Texture.None
+        generateMipmaps: true
+        mipFilter: Texture.Linear
         magFilter: Texture.Linear
         minFilter: Texture.Linear
     }
@@ -378,6 +379,7 @@ Item {
         clearColor: "#1b1816"
         lightProbe: lightProbeTex
         probeExposure: sceneRoot.environmentPreset.probeExposure * sceneRoot.lightExposure
+                       * (sceneRoot.lowQuality ? 1.08 : 1.0)
         antialiasingMode: sceneRoot.lowQuality ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
         antialiasingQuality: SceneEnvironment.Medium
         specularAAEnabled: !sceneRoot.lowQuality
@@ -474,6 +476,7 @@ Item {
         }
 
         DirectionalLight {
+            visible: !sceneRoot.lowQuality
             eulerRotation: Qt.vector3d(-14, 132, 0)
             color: sceneRoot.environmentPreset.rimColor
             brightness: sceneRoot.environmentPreset.rimPower * sceneRoot.lightExposure
@@ -486,14 +489,17 @@ Item {
         SetGeometry { id: skyDomeGeo; asset: "SkyDome" }
 
         // Crisp full-resolution 360-degree panorama dome centered on the camera (no cubemap blockiness!).
+        // Positive depthBias sorts it after all opaque geometry so Early-Z rejects occluded sky pixels.
         Model {
             geometry: skyDomeGeo
             position: mainCamera.position
+            depthBias: 3500
             castsShadows: false
             receivesShadows: false
             materials: PrincipledMaterial {
                 lighting: PrincipledMaterial.NoLighting
                 cullMode: PrincipledMaterial.NoCulling
+                depthDrawMode: Material.NeverDepthDraw
                 baseColorMap: panorama
             }
         }
@@ -559,8 +565,10 @@ Item {
 
         // 36-triangle hull nested strictly inside the board casts real shadows onto
         // the table, plank grooves, counters and dice for both key and lamp lights.
+        // Positive depthBias sorts it behind the visible board so Early-Z rejects it in colour passes.
         Model {
             geometry: BoardShadowGeometry {}
+            depthBias: 500
             castsShadows: true
             receivesShadows: false
             materials: PrincipledMaterial {
@@ -569,20 +577,22 @@ Item {
             }
         }
 
-        // Keep the light in the scene. Changing the shader's light set on contact can
-        // invalidate Qt Quick 3D's depth pass while it is rendering the board.
-        SpotLight {
+        // Additive rosette arrival gleam. Using a 2-triangle decal instead of a permanent
+        // SpotLight avoids running a positional-light PBR loop on every screen pixel when idle.
+        Model {
             id: glint
-            visible: !sceneRoot.lowQuality
             property vector3d centre
             property real progress: 0
-            position: Qt.vector3d(centre.x + 28 * (progress - 0.5), centre.y + 38, centre.z)
-            eulerRotation.x: -90
-            color: "#ffdfa4"
-            coneAngle: 24
-            innerConeAngle: 10
-            brightness: sweep.running && !sceneRoot.match.reducedMotion && !sceneRoot.match.inTitleScreen
-                        ? 1.6 * Math.sin(Math.PI * progress) : 0
+            readonly property real pulse: Math.sin(Math.PI * progress)
+            visible: sweep.running && !sceneRoot.match.reducedMotion && !sceneRoot.match.inTitleScreen
+            source: "#Rectangle"
+            position: Qt.vector3d(centre.x + 14 * (progress - 0.5), centre.y + 0.65, centre.z)
+            eulerRotation: Qt.vector3d(-90, progress * 35, 0)
+            scale: Qt.vector3d(0.38 * (0.75 + 0.35 * pulse), 0.38 * (0.75 + 0.35 * pulse), 1)
+            opacity: 0.72 * pulse
+            castsShadows: false
+            receivesShadows: false
+            materials: [matDieAura]
 
             NumberAnimation on progress {
                 id: sweep
