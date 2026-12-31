@@ -191,7 +191,6 @@ install(TARGETS royal-game-of-ur RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(WIN32)
     install(FILES LICENSE THIRD_PARTY_LICENSES.md README.md DESTINATION .)
     install(FILES LICENSES/GPL-3.0-only.txt DESTINATION LICENSES)
-    set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
     include(InstallRequiredSystemLibraries)
     qt_generate_deploy_qml_app_script(

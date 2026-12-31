@@ -10,7 +10,7 @@ case "${1:?Expected DEB or RPM}" in
       qt6-quick3d-dev qt6-multimedia-dev qt6-shadertools-dev qt6-shader-baker \
       qml6-module-qtquick qml6-module-qtquick-window \
       qml6-module-qtquick3d qml6-module-qtquick3d-helpers qml6-module-qttest \
-      xvfb xauth libgl1-mesa-dri libglx-mesa0 \
+      xvfb xauth libxcb-cursor0 libgl1 libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0 \
       dpkg-dev file desktop-file-utils
     ;;
   RPM)

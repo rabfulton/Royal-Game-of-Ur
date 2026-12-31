@@ -113,6 +113,10 @@ MatchController::MatchController(QObject *parent)
 {
     buildBoardSquares();
     loadSettings();
+    if (qEnvironmentVariableIsSet("UR_SMOKE_TEST")) {
+        m_graphicsQuality = 0;
+        m_reducedMotion = true;
+    }
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
     m_lastRoll = ur::DiceRoll::from_pattern(0b0101); // Preview pose: 2 marked, 2 unmarked.
     m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(

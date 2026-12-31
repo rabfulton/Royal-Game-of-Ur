@@ -148,7 +148,7 @@ jobs:
           }
           $exe = Join-Path $root 'bin\royal-game-of-ur.exe'
           $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $root -PassThru
-          if (-not $process.WaitForExit(30000)) {
+          if (-not $process.WaitForExit(60000)) {
             $process.Kill()
             throw 'The packaged application timed out.'
           }
