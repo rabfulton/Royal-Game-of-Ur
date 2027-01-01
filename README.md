@@ -1,11 +1,12 @@
 # The Royal Game of Ur
 
-Race seven counters across a 3D reconstruction of the Royal Game of Ur, following Irving Finkel’s rules.
+Race seven counters across a 3D reconstruction of the Royal Game of Ur, supporting both Irving Finkel’s and James Masters’ rulesets.
 
 ![A local match on the inlaid board in the courtyard](screenshots/screenshot.png)
 
+- Switch between **Finkel rules** (4 dice, 14 squares, safe central flower) and **Masters rules** (3 dice where all blank counts as 4, 16 squares, unsafe flowers).
 - Play locally with two players or face the computer at four difficulty levels.
-- Preview moves, ask for tactical advice and resume a saved match.
+- Preview moves, ask for tactical advice and resume saved matches independently for each ruleset.
 - Choose from five settings and three camera views, with optional reduced motion.
 
 ## Install
