@@ -22,6 +22,15 @@ constexpr std::array<float, 8> kColX = {
 constexpr std::array<float, 3> kRowZ = {-34.0f, 0.0f, 34.0f};
 constexpr float kBoardTopY = 24.0f;
 
+// First reflection delay (ms) and level, indexed by EnvironmentSetting.
+constexpr std::array<ur::audio::DiceAcoustics, 5> kDiceAcoustics = {{
+    {17.f, 0.12f},  // Courtyard
+    {21.f, 0.045f}, // River terrace
+    { 9.f, 0.15f},  // Workshop
+    { 7.f, 0.19f},  // Lamplit room
+    {15.f, 0.22f},  // Museum
+}};
+
 // Reserve staging pockets (7 counters neatly nestled beside each player's wide entry end).
 constexpr std::array<std::pair<float, float>, 7> kReserveOffsets = {{
     {-142.0f, 103.0f},
@@ -817,7 +826,8 @@ void MatchController::stepDiceFrame(float dtSeconds)
         if (ev.is_clink)
             m_sound.playDiceClink(ev.intensity, ev.world_x);
         else
-            m_sound.playDiceImpact(ev.intensity, ev.world_x, ev.pitch_scale, ev.is_rock);
+            m_sound.playDiceImpact(ev.intensity, ev.world_x, ev.pitch_scale, ev.is_rock,
+                                   kDiceAcoustics[m_environmentSetting]);
     }
 
     updateDicePoses(physicsT, shotS);

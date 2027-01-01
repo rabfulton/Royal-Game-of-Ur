@@ -16,6 +16,11 @@
 
 namespace ur::audio {
 
+struct DiceAcoustics {
+    float delayMs;
+    float gain;
+};
+
 // Real-time physical-modelling (modal synthesis) sound engine for the Ur set:
 // tetrahedral stone dice on natural cedar wood, shell counters on inlaid plaques,
 // captures, rosettes, and subtle tactile feedback. Leaves music cleanly separate.
@@ -41,8 +46,8 @@ public:
 
     // Physical tabletop & set sound triggers (worldX in mm, roughly -160..+160 for stereo pan).
     void playDiceToss(float worldX = 0.0f);
-    void playDiceImpact(float intensity, float worldX, float pitchScale = 1.0f,
-                        bool isRockSettle = false);
+    void playDiceImpact(float intensity, float worldX, float pitchScale,
+                        bool isRockSettle, DiceAcoustics room);
     void playDiceClink(float intensity, float worldX);
     void playCounterSelect(float worldX);
     void playCounterSlide(float worldX);
@@ -68,7 +73,7 @@ private:
         float noise_amp{0.0f};
         float noise_decay{0.995f};
         float noise_lp{0.0f};
-        float noise_bp{0.0f};
+        float noise_highpass{0.82f};
         float noise_alpha{0.3f};
         float noise_hp_prev{0.0f};
         int delay_samples{0};
@@ -108,6 +113,7 @@ private:
         SoundEngine *m_owner;
     };
 
+    void playStoneClick(float intensity, float worldX, float delay, bool inHand);
     void playRosette(float worldX);
     void spawnVoice(const ModalVoice &voice);
     void spawnPluck(float freqHz, float delaySec, float gain, float decaySec,
