@@ -4,14 +4,18 @@ import QtQuick
 Item {
     id: modalRoot
     property bool open: false
+    property bool defaultMasters: false
+    property bool viewingMasters: false
     property int activeTab: 0 // 0 = Rules, 1 = Strategy
     signal closed()
 
     visible: open
     anchors.fill: parent
     onOpenChanged: {
-        if (open)
+        if (open) {
+            viewingMasters = defaultMasters
             flick.contentY = 0
+        }
     }
 
     Rectangle {
@@ -25,7 +29,7 @@ Item {
 
     Rectangle {
         width: Math.min(640, parent.width - 48)
-        height: Math.min(590, parent.height - 56)
+        height: Math.min(610, parent.height - 52)
         anchors.centerIn: parent
         radius: 10
         color: "#f2221812"
@@ -37,14 +41,18 @@ Item {
         Column {
             anchors.fill: parent
             anchors.margins: 24
-            spacing: 12
+            spacing: 11
 
             Row {
                 width: parent.width
                 Text {
                     text: modalRoot.activeTab === 0
-                          ? qsTr("How to Play · Finkel Rules")
-                          : qsTr("Strategy & Tactics")
+                          ? (modalRoot.viewingMasters
+                             ? qsTr("How to Play · Masters Rules")
+                             : qsTr("How to Play · Finkel Rules"))
+                          : (modalRoot.viewingMasters
+                             ? qsTr("Strategy & Tactics · Masters")
+                             : qsTr("Strategy & Tactics · Finkel"))
                     color: "#f5e8cf"
                     font.pixelSize: 22
                     font.weight: Font.DemiBold
@@ -70,10 +78,47 @@ Item {
                 }
             }
 
-            // Tab selector: Rules vs Strategy
+            // Ruleset toggle + Rules/Strategy tab selector
             Row {
                 width: parent.width
                 spacing: 8
+
+                Repeater {
+                    model: [qsTr("Finkel"), qsTr("Masters")]
+                    delegate: Rectangle {
+                        id: rulesetTab
+                        required property string modelData
+                        required property int index
+                        readonly property bool selected: modalRoot.viewingMasters === (index === 1)
+                        width: 96
+                        height: 32
+                        radius: 6
+                        color: selected ? "#3c2d1f" : (rTabMa.containsMouse ? "#382a20" : "#261c15")
+                        border.color: selected ? "#c9a15a" : "#5c4632"
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: rulesetTab.modelData
+                            color: rulesetTab.selected ? "#f6ebd4" : "#b8a690"
+                            font.pixelSize: 12
+                            font.weight: rulesetTab.selected ? Font.DemiBold : Font.Normal
+                        }
+                        MouseArea {
+                            id: rTabMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                modalRoot.viewingMasters = (rulesetTab.index === 1)
+                                flick.contentY = 0
+                            }
+                        }
+                    }
+                }
+
+                Item { width: 4; height: 1 }
+
                 Repeater {
                     model: [qsTr("Rules"), qsTr("Advanced Strategy")]
                     delegate: Rectangle {
@@ -81,7 +126,7 @@ Item {
                         required property string modelData
                         required property int index
                         readonly property bool selected: modalRoot.activeTab === index
-                        width: (parent.width - 8) / 2
+                        width: (parent.width - 220) / 2
                         height: 32
                         radius: 6
                         color: selected ? "#2a4978" : (tabMa.containsMouse ? "#382a20" : "#261c15")
@@ -109,35 +154,53 @@ Item {
                 }
             }
 
-            // Route map diagram matching DESIGN.md (useful reference for both rules and strategy)
+            // Route map diagram for the selected ruleset
             Rectangle {
                 width: parent.width
-                height: 78
+                height: modalRoot.viewingMasters ? 92 : 78
                 radius: 6
                 color: "#1a130e"
                 border.color: "#4d3b2b"
-                Text {
+                Column {
                     anchors.centerIn: parent
-                    font.family: "monospace"
-                    font.pixelSize: 13
-                    color: "#e9d8b8"
-                    horizontalAlignment: Text.AlignHCenter
-                    text: "Dark Shale:   4★   3    2    1    ·    ·   14★  13\n"
-                        + "Shared Row:   5    6    7    8★   9   10   11   12\n"
-                        + "Light Shell:  4★   3    2    1    ·    ·   14★  13"
+                    spacing: 4
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        font.family: "monospace"
+                        font.pixelSize: 13
+                        color: "#e9d8b8"
+                        horizontalAlignment: Text.AlignHCenter
+                        text: modalRoot.viewingMasters
+                              ? ("Dark Shale:   4★   3    2    1    ·    ·  16/12★ 15/13\n"
+                               + "Shared Row:   5    6    7    8★   9   10   11    14  \n"
+                               + "Light Shell:  4★   3    2    1    ·    ·  16/12★ 15/13")
+                              : ("Dark Shale:   4★   3    2    1    ·    ·   14★  13\n"
+                               + "Shared Row:   5    6    7    8★   9   10   11   12\n"
+                               + "Light Shell:  4★   3    2    1    ·    ·   14★  13")
+                    }
+                    Text {
+                        visible: modalRoot.viewingMasters
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        font.pixelSize: 11
+                        color: "#bfa882"
+                        text: qsTr("End loop (12–16): cross to opponent's flower (12★), round 13–15, finish on your own flower (16★).")
+                    }
                 }
             }
 
             Flickable {
                 id: flick
                 width: parent.width
-                height: parent.height - 208
-                contentHeight: modalRoot.activeTab === 0 ? rulesCol.implicitHeight : stratCol.implicitHeight
+                height: parent.height - (modalRoot.viewingMasters ? 222 : 208)
+                contentHeight: modalRoot.activeTab === 0
+                               ? (modalRoot.viewingMasters ? mastersRulesCol.implicitHeight : finkelRulesCol.implicitHeight)
+                               : (modalRoot.viewingMasters ? mastersStratCol.implicitHeight : finkelStratCol.implicitHeight)
                 clip: true
 
+                // --- FINKEL RULES ---
                 Column {
-                    id: rulesCol
-                    visible: modalRoot.activeTab === 0
+                    id: finkelRulesCol
+                    visible: modalRoot.activeTab === 0 && !modalRoot.viewingMasters
                     width: parent.width
                     spacing: 10
 
@@ -163,13 +226,42 @@ Item {
                     }
                 }
 
+                // --- MASTERS RULES ---
                 Column {
-                    id: stratCol
-                    visible: modalRoot.activeTab === 1
+                    id: mastersRulesCol
+                    visible: modalRoot.activeTab === 0 && modalRoot.viewingMasters
                     width: parent.width
                     spacing: 10
 
-                    // Dice probability strip
+                    RuleItem {
+                        title: qsTr("1. The Dice (Three Dice · All Blank = 4)")
+                        body: qsTr("Cast three tetrahedral dice, each with two pale tips and two dark tips. Count the pale tips pointing up (1, 2, or 3). If all three tips are dark (0), the throw counts as 4 — you never lose a turn to a zero roll.")
+                    }
+                    RuleItem {
+                        title: qsTr("2. The 16-Square Track")
+                        body: qsTr("Race all seven counters along your 16-square route. Enter from reserve onto squares 1–4, march down the central row (5–11), then loop around the 2×3 end block: cross to your opponent's flower (12), round squares 13–15, and finish on your own flower (16).")
+                    }
+                    RuleItem {
+                        title: qsTr("3. Head-to-Head Captures & No Safe Squares")
+                        body: qsTr("You may never land on your own counter. Every square from 5 to 16 is shared, with both players looping through squares 12–16 in opposite directions. Unlike Finkel's rules, no rosette is safe — counters on flowers 8, 12, and 16 can all be captured back to reserve.")
+                    }
+                    RuleItem {
+                        title: qsTr("4. Flowers Every Four Squares")
+                        body: qsTr("Rosettes fall evenly on steps 4, 8, 12, and 16. Landing on any flower immediately grants another throw, allowing chains of 4s or rapid tempo swings across the board.")
+                    }
+                    RuleItem {
+                        title: qsTr("5. Exact Exit & Controls")
+                        body: qsTr("Leave the board by exact count (step 17: a counter on 16 needs a 1, on 15 needs a 2, and so on). Click a highlighted counter to preview its destination, then click the destination or press Space to confirm — click the counter again to cancel. Press H for tactical move advice.")
+                    }
+                }
+
+                // --- FINKEL STRATEGY ---
+                Column {
+                    id: finkelStratCol
+                    visible: modalRoot.activeTab === 1 && !modalRoot.viewingMasters
+                    width: parent.width
+                    spacing: 10
+
                     Rectangle {
                         width: parent.width
                         height: 36
@@ -208,6 +300,54 @@ Item {
                     RuleItem {
                         title: qsTr("6. Endgame & Exact-Exit Traps (13–14)")
                         body: qsTr("A lone counter on square 14 only exits on a 1 (25%), turning three-quarters of your rolls into dead passes. Keep a flexible trailing piece to absorb 2s and 3s while you wait, and avoid clogging square 14 when a piece on 12 or 13 could otherwise bear off cleanly on a 2 or 3.")
+                    }
+                }
+
+                // --- MASTERS STRATEGY ---
+                Column {
+                    id: mastersStratCol
+                    visible: modalRoot.activeTab === 1 && modalRoot.viewingMasters
+                    width: parent.width
+                    spacing: 10
+
+                    Rectangle {
+                        width: parent.width
+                        height: 36
+                        radius: 6
+                        color: "#1a130e"
+                        border.color: "#4d3b2b"
+                        Text {
+                            anchors.centerIn: parent
+                            font.family: "monospace"
+                            font.pixelSize: 12
+                            color: "#d9b066"
+                            text: qsTr("Roll Odds:   1 (38%)  ·  2 (38%)  ·  3 (13%)  ·  4 (13%)   ·   No 0s")
+                        }
+                    }
+
+                    RuleItem {
+                        title: qsTr("1. 1s and 2s Dominate (75% of All Throws)")
+                        body: qsTr("With three dice (all blank = 4), rolls of 1 and 2 each happen 37.5% of the time (3 in 8), while 3 and 4 happen 12.5% each (1 in 8). Danger is highest 1–2 squares ahead of an opponent, and staging 1 or 2 squares behind a flower gives you a 75% chance to land on it.")
+                    }
+                    RuleItem {
+                        title: qsTr("2. Flowers Are Tempo Weapons, Not Bunkers")
+                        body: qsTr("Because squares 8, 12, and 16 are all open to capture, never park a leader on a shared flower expecting safety. Use flowers to claim bonus rolls and immediately chain into a capture, an escape, or another flower.")
+                    }
+                    RuleItem {
+                        title: qsTr("3. Watch the Head-to-Head End Loop (12–16)")
+                        body: qsTr("Both sides travel the final 2×3 block in opposite directions. Your final flower (16) is your opponent's flower (12) — an opponent sitting on 10 or 11 threatens to capture your almost-finished counter and earn a bonus throw at the same time.")
+                    }
+                    RuleItem {
+                        title: qsTr("4. Every Throw Moves — Stage Reserve Waiting Pieces")
+                        body: qsTr("Since rolling 0 counts as 4, neither side ever gets a free pass. Keep 1–2 counters staged in your private start lane (1–4) so you can absorb awkward 1s and 2s without breaking up strong central positions or walking into captures.")
+                    }
+                    RuleItem {
+                        title: qsTr("5. Hunt Late Leaders, Bear Off Promptly")
+                        body: qsTr("With twelve shared squares and no safe exit lane, knocking an opponent off squares 12–16 wipes out almost a full lap. When your own front-runner reaches 13–16, look to bear it off cleanly before an enemy counter enters the end loop.")
+                    }
+                    RuleItem {
+                        title: qsTr("6. Clean Endgames (15 & 16 Exit Easily)")
+                        body: qsTr("Unlike Finkel's cramped square 14, both 15 (exits on a 2 = 37.5%) and 16 (exits on a 1 = 37.5%) leave the board quickly. Check for enemies on squares 10–11 before pausing on 16, and use 3s and 4s to leap straight home from 13 or 14.")
                     }
                 }
             }

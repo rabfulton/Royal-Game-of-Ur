@@ -92,6 +92,7 @@ Window {
 
             RulesModal {
                 id: rulesModal
+                defaultMasters: controller.mastersRules
                 onClosed: open = false
             }
 

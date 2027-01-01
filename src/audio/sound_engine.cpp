@@ -170,6 +170,67 @@ void SoundEngine::spawnVoice(const ModalVoice &voice)
     }
 }
 
+void SoundEngine::spawnPluck(float freqHz, float delaySec, float gain, float decaySec,
+                             float brightness, float panWorldX)
+{
+    if (!m_available || m_muted.load())
+        return;
+
+    const float damp = std::clamp(0.46f - brightness * 0.24f, 0.18f, 0.48f);
+    // Account for the ~damp-sample phase delay of the 1-pole loop damping filter.
+    const float exactPeriod = static_cast<float>(kSampleRate) / std::clamp(freqHz, 210.0f, 2200.0f) - damp;
+    const int length = std::clamp(static_cast<int>(exactPeriod), 16, 250);
+    const float frac = std::clamp(exactPeriod - static_cast<float>(length), 0.0f, 0.99f);
+
+    PluckVoice p;
+    p.length = length;
+    p.frac = frac;
+    p.gain = gain;
+    p.damp = damp;
+    // Per-cycle feedback loss matching target RT60 (~60 dB decay in decaySec).
+    const float cycles = std::max(8.0f, decaySec * freqHz);
+    p.decay = std::exp(-6.907755f / cycles);
+    p.delay_samples = std::max(0, static_cast<int>(delaySec * kSampleRate));
+    p.remaining_samples = static_cast<int>((decaySec + 0.18f) * kSampleRate);
+    computePan(panWorldX, p.pan_l, p.pan_r);
+
+    // Start the string as a triangle pulled towards the bridge. A little
+    // filtered noise gives each release a different fingertip sound.
+    const float pick = 0.37f - 0.24f * brightness;
+    std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
+    float lp = 0.0f;
+    float mean = 0.0f;
+    for (int i = 0; i < length; ++i) {
+        const float x = static_cast<float>(i) / length;
+        const float displacement = x < pick ? x / pick : (1.0f - x) / (1.0f - pick);
+        lp += 0.4f * (noise(m_rng) - lp);
+        const float sample = 2.0f * displacement - 1.0f + lp * (0.15f + brightness * 0.52f);
+        p.buf[static_cast<std::size_t>(i)] = sample;
+        mean += sample;
+    }
+    mean /= static_cast<float>(length);
+    for (int i = 0; i < length; ++i)
+        p.buf[static_cast<std::size_t>(i)] -= mean;
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    int slot = -1;
+    int lowestRem = 1 << 30;
+    for (int i = 0; i < kMaxPlucks; ++i) {
+        if (!m_plucks[static_cast<std::size_t>(i)].active) {
+            slot = i;
+            break;
+        }
+        if (m_plucks[static_cast<std::size_t>(i)].remaining_samples < lowestRem) {
+            lowestRem = m_plucks[static_cast<std::size_t>(i)].remaining_samples;
+            slot = i;
+        }
+    }
+    if (slot >= 0) {
+        m_plucks[static_cast<std::size_t>(slot)] = p;
+        m_plucks[static_cast<std::size_t>(slot)].active = true;
+    }
+}
+
 void SoundEngine::playDiceToss(float worldX)
 {
     if (m_score) {
@@ -338,18 +399,62 @@ void SoundEngine::playCounterPlace(float worldX, bool isRosette, bool isFinish)
     place.remaining_samples = static_cast<int>(0.11f * kSampleRate);
     spawnVoice(place);
 
-    // Rosette: understated ancient harmonic shimmer (warm natural fifth + octave overtone).
-    if (isRosette) {
-        ModalVoice chime;
-        computePan(worldX, chime.pan_l, chime.pan_r);
-        chime.mode_count = 4;
-        configureMode(chime.modes[0], 528.0f, 0.65f, 0.085f);
-        configureMode(chime.modes[1], 792.0f, 0.52f, 0.060f);
-        configureMode(chime.modes[2], 1056.0f, 0.38f, 0.038f);
-        configureMode(chime.modes[3], 1584.0f, 0.26f, 0.020f);
-        chime.remaining_samples = static_cast<int>(0.78f * kSampleRate);
-        spawnVoice(chime);
+    if (isRosette)
+        playRosette(worldX);
+}
+
+void SoundEngine::playRosette(float worldX)
+{
+    // Roll up the lyre strings in the score's tuning (A4 = 441 Hz).
+    struct HarpString {
+        float hz;
+        float delaySec;
+        float gain;
+        float decaySec;
+        float brightness;
+        float panOffset;
+    };
+    constexpr std::array<HarpString, 5> kFlourish{{
+        {294.0f, 0.023f, 0.100f, 1.35f, 0.45f, -45.0f}, // D4
+        {441.0f, 0.082f, 0.113f, 1.54f, 0.55f, -22.0f}, // A4
+        {590.0f, 0.136f, 0.126f, 1.92f, 0.45f,   0.0f}, // D5
+        {701.0f, 0.184f, 0.071f, 1.34f, 0.56f,  22.0f}, // F5
+        {882.0f, 0.269f, 0.106f, 1.95f, 0.36f,  42.0f}, // A5
+    }};
+
+    std::uniform_real_distribution<float> uTune(0.999f, 1.001f);
+    std::uniform_real_distribution<float> uTime(-0.002f, 0.002f);
+    for (const auto &s : kFlourish) {
+        const float f = s.hz * uTune(m_rng);
+        const float d = s.delaySec + uTime(m_rng);
+        spawnPluck(f, d, s.gain, s.decaySec, s.brightness, worldX + s.panOffset);
     }
+    // Faint sympathetic strings ring across the soundboard.
+    spawnPluck(587.0f, 0.158f, 0.035f, 1.90f, 0.24f, -worldX * 0.5f + 30.0f);
+    spawnPluck(886.0f, 0.302f, 0.035f, 2.30f, 0.20f, -worldX * 0.5f - 30.0f);
+
+    // The low D resonates with the initial knock.
+    ModalVoice body;
+    computePan(worldX * 0.65f, body.pan_l, body.pan_r);
+    body.mode_count = 3;
+    configureMode(body.modes[0], 147.0f, 1.23f, 0.095f);
+    configureMode(body.modes[1], 296.0f, 0.95f, 0.038f);
+    configureMode(body.modes[2], 441.0f, 0.30f, 0.024f);
+    body.remaining_samples = static_cast<int>(1.25f * kSampleRate);
+    spawnVoice(body);
+
+    // Let the D5 overtones ring out near the peak of the 330 ms flower pulse.
+    ModalVoice glint;
+    computePan(worldX * 0.5f, glint.pan_l, glint.pan_r);
+    glint.mode_count = 5;
+    configureMode(glint.modes[0], 1179.0f, 1.75f, 0.031f);
+    configureMode(glint.modes[1], 1184.0f, 1.25f, 0.018f);
+    configureMode(glint.modes[2], 1769.0f, 1.20f, 0.021f);
+    configureMode(glint.modes[3], 2960.0f, 0.55f, 0.014f);
+    configureMode(glint.modes[4], 4740.0f, 0.22f, 0.008f);
+    glint.delay_samples = static_cast<int>(0.157f * kSampleRate);
+    glint.remaining_samples = static_cast<int>(1.75f * kSampleRate);
+    spawnVoice(glint);
 }
 
 void SoundEngine::playCounterKnock(float worldX)
@@ -441,6 +546,37 @@ void SoundEngine::renderStereoInt16(std::int16_t *out, int frames)
 
             if (--v.remaining_samples <= 0)
                 v.active = false;
+        }
+
+        for (auto &p : m_plucks) {
+            if (!p.active)
+                continue;
+            if (p.delay_samples > 0) {
+                --p.delay_samples;
+                continue;
+            }
+
+            const float cur = p.buf[static_cast<std::size_t>(p.pos)];
+            // Low-pass string damping + fractional-delay interpolation for accurate tuning.
+            const float damped = ((1.0f - p.damp) * cur + p.damp * p.prev) * p.decay;
+            p.prev = cur;
+            const float delayed = (1.0f - p.frac) * damped + p.frac * p.frac_state;
+            p.frac_state = damped;
+            p.buf[static_cast<std::size_t>(p.pos)] = delayed;
+            if (++p.pos >= p.length)
+                p.pos = 0;
+
+            float env = 1.0f;
+            if (p.elapsed_samples < p.attack_samples)
+                env = static_cast<float>(p.elapsed_samples) / static_cast<float>(p.attack_samples);
+            ++p.elapsed_samples;
+
+            const float s = cur * p.gain * env;
+            sumL += s * p.pan_l;
+            sumR += s * p.pan_r;
+
+            if (--p.remaining_samples <= 0)
+                p.active = false;
         }
 
         const Stereo music = m_score ? m_score->nextFrame() : Stereo{};

@@ -77,6 +77,25 @@ private:
         float pan_r{0.707f};
     };
 
+    struct PluckVoice {
+        bool active{false};
+        std::array<float, 256> buf{};
+        int length{0};
+        int pos{0};
+        float prev{0.0f};
+        float frac{0.0f};
+        float frac_state{0.0f};
+        float damp{0.35f};
+        float decay{0.997f};
+        float gain{0.18f};
+        int delay_samples{0};
+        int remaining_samples{0};
+        int attack_samples{72};
+        int elapsed_samples{0};
+        float pan_l{0.707f};
+        float pan_r{0.707f};
+    };
+
     class SynthDevice : public QIODevice {
     public:
         explicit SynthDevice(SoundEngine *owner);
@@ -89,15 +108,20 @@ private:
         SoundEngine *m_owner;
     };
 
+    void playRosette(float worldX);
     void spawnVoice(const ModalVoice &voice);
+    void spawnPluck(float freqHz, float delaySec, float gain, float decaySec,
+                    float brightness, float panWorldX);
     void renderStereoInt16(std::int16_t *out, int frames);
     static void computePan(float worldX, float &panL, float &panR);
     void configureMode(Mode &m, float freqHz, float decaySeconds, float gain) const;
 
     static constexpr int kSampleRate = 48000;
     static constexpr int kMaxVoices = 32;
+    static constexpr int kMaxPlucks = 16;
 
     std::array<ModalVoice, kMaxVoices> m_voices{};
+    std::array<PluckVoice, kMaxPlucks> m_plucks{};
     std::mutex m_mutex;
     std::mt19937 m_rng;
     std::uint32_t m_noiseState{0x12345678u};

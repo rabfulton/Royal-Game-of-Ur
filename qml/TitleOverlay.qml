@@ -101,7 +101,9 @@ Item {
                 Text {
                     width: parent.width
                     wrapMode: Text.WordWrap
-                    text: qsTr("Cast four tetrahedral dice and race seven inlaid counters across the board from the Royal Cemetery at Ur.")
+                    text: titleRoot.match.mastersRules
+                          ? qsTr("Cast three tetrahedral dice (all blank counts as 4) and race seven counters along the 16-square Masters track.")
+                          : qsTr("Cast four tetrahedral dice and race seven inlaid counters across the board from the Royal Cemetery at Ur.")
                     color: "#bfb09b"
                     font.pixelSize: 13
                     lineHeight: 1.35
@@ -114,12 +116,71 @@ Item {
                 color: "#44c9a15a"
             }
 
-            // Resume button (shown only when a match is in progress).
+            // Ruleset selector: Finkel (standard) vs Masters (3 dice, 16 squares, unsafe flowers).
+            Column {
+                width: parent.width
+                spacing: 6
+
+                Text {
+                    text: qsTr("RULESET")
+                    color: "#b09a7e"
+                    font.pixelSize: 10
+                    font.letterSpacing: 1.8
+                    font.bold: true
+                }
+                Row {
+                    width: parent.width
+                    spacing: 8
+                    Repeater {
+                        model: [
+                            { title: qsTr("Finkel Rules"), detail: qsTr("4 dice · 14 squares · safe center") },
+                            { title: qsTr("Masters Rules"), detail: qsTr("3 dice (0=4) · 16 sq · unsafe flowers") }
+                        ]
+                        delegate: Rectangle {
+                            id: ruleChip
+                            required property var modelData
+                            required property int index
+                            readonly property bool selected: titleRoot.match.ruleset === index
+                            width: (parent.width - 8) / 2
+                            height: 44
+                            radius: 6
+                            color: selected ? "#27477a" : "#241b14"
+                            border.color: selected ? "#c9a15a" : "#4a3829"
+                            border.width: 1
+
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 1
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: ruleChip.modelData.title
+                                    color: ruleChip.selected ? "#f6ebd4" : "#cbbba5"
+                                    font.pixelSize: 12
+                                    font.weight: ruleChip.selected ? Font.DemiBold : Font.Normal
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: ruleChip.modelData.detail
+                                    color: ruleChip.selected ? "#d8c9a8" : "#8f7f6b"
+                                    font.pixelSize: 10
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: titleRoot.match.ruleset = ruleChip.index
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Resume button (shown only when a match for the selected ruleset is in progress).
             MenuButton {
                 visible: titleRoot.match.hasSavedMatch
                 width: parent.width
                 label: qsTr("Resume Match")
-                subtitle: qsTr("Continue your saved table")
+                subtitle: qsTr("Continue your saved %1 table").arg(titleRoot.match.rulesetName)
                 accent: true
                 onClicked: titleRoot.match.resumeSavedMatch()
             }

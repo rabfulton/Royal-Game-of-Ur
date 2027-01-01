@@ -728,6 +728,98 @@ void test_capture_clicking_opponent_counter()
     check(ctrl.phase() == static_cast<int>(ur::Phase::AwaitingRoll), "Turn advanced after capture");
 }
 
+void test_masters_controller_flow()
+{
+    QTemporaryDir tempDir;
+    check(tempDir.isValid(), "Created temp dir for Masters controller test");
+
+    MatchController ctrl;
+    ctrl.setSaveDirectory(tempDir.path());
+    ctrl.setRuleset(MatchController::RulesMasters);
+    check(ctrl.mastersRules() && ctrl.diceCount() == 3, "Switching to Masters sets 3 dice");
+
+    // Only 3 dice per side (6 total) should be marked visible in dicePoses.
+    int visibleDice = 0;
+    for (const auto &v : ctrl.dicePoses()) {
+        if (v.toMap().value("visible").toBool())
+            ++visibleDice;
+    }
+    check(visibleDice == 6, "Masters shows exactly 3 dice per side (6 visible total)");
+
+    // Build a Masters scenario with Upper on step 16 (6,0) and Lower on step 8 (3,1),
+    // then roll all-blank (=4) -> Lower 8 -> 12 captures Upper on 16 by clicking Upper's counter!
+    ur::MatchRecord rec;
+    rec.ruleset = "masters";
+    rec.mode = "two_players";
+    rec.first_roller = ur::Side::lower;
+    rec.skip_opening_roll_off = true;
+    const auto roll = [](std::uint8_t p) { return ur::RecordedAction::make_roll(ur::DiceRoll::from_pattern(p)); };
+    const auto move = [](int f, int t) { return ur::RecordedAction::make_move(f, t); };
+    // Lower: 0->4 (0b000=4, bonus) -> 4->8 (0b000=4, bonus) -> 0->1 (0b001=1, end turn)
+    // Upper: 0->4 (4, bonus) -> 4->8 (4, captures Lower? no, put Upper first then Lower!)
+    // Actually: Upper moves 0->4->8->12->16 (four all-blank 4s, all rosettes!), then 0->1 (ends turn).
+    // Then Lower moves 0->4->8 (two 4s, all rosettes!), then rolls 4 (0b000) -> 8->12 captures Upper at 16!
+    rec.first_roller = ur::Side::upper;
+    rec.actions = {
+        roll(0), move(0, 4),   // Upper 0->4 (rosette)
+        roll(0), move(4, 8),   // Upper 4->8 (rosette)
+        roll(0), move(8, 12),  // Upper 8->12 (rosette)
+        roll(0), move(12, 16), // Upper 12->16 (rosette)
+        roll(1), move(0, 1),   // Upper 0->1 (turn -> Lower)
+        roll(0), move(0, 4),   // Lower 0->4 (rosette)
+        roll(0), move(4, 8),   // Lower 4->8 (rosette)
+        roll(0),               // Lower rolls all-blank (= 4!) -> 8->12 captures Upper at 16!
+    };
+    // Save Masters scenario into its per-ruleset autosave file and verify Finkel & Masters stay isolated.
+    {
+        QFile file(tempDir.path() + QStringLiteral("/autosave-masters.json"));
+        check(file.open(QIODevice::WriteOnly | QIODevice::Truncate), "Wrote Masters autosave");
+        const std::string json = ur::serialize_match_json(rec);
+        file.write(json.data(), static_cast<qint64>(json.size()));
+    }
+
+    MatchController resumed;
+    resumed.setSaveDirectory(tempDir.path());
+    resumed.setRuleset(MatchController::RulesFinkel);
+    check(!resumed.hasSavedMatch(), "Finkel shows no saved match when only Masters is saved");
+    resumed.setRuleset(MatchController::RulesMasters);
+    check(resumed.hasSavedMatch(), "Switching to Masters reveals the saved Masters match");
+    resumed.resumeSavedMatch();
+    check(resumed.mastersRules() && resumed.diceCount() == 3,
+          "Resuming Masters save stays in Masters ruleset");
+    check(resumed.lastRollTotal() == 4 && resumed.lastRollDice().size() == 3,
+          "All-blank 3-dice roll reports total 4 and 3 pips");
+
+    // Verify starting a Finkel match keeps the Masters autosave intact.
+    MatchController both;
+    both.setSaveDirectory(tempDir.path());
+    both.setRuleset(MatchController::RulesFinkel);
+    both.startTwoPlayers();
+    both.returnToTitle();
+    check(both.hasSavedMatch(), "Finkel now has its own saved match");
+    both.setRuleset(MatchController::RulesMasters);
+    check(both.hasSavedMatch(), "Masters saved match is still preserved independently");
+
+    // Find Upper's counter on step 16 (at (6,0)) and click it to preview + confirm capture!
+    int upper16Id = -1;
+    const auto *model = resumed.counters();
+    for (int i = 0; i < model->rowCount(); ++i) {
+        const auto idx = model->index(i, 0);
+        if (model->data(idx, CounterModel::SideRole).toInt() == 0
+            && model->data(idx, CounterModel::StepRole).toInt() == 16) {
+            upper16Id = model->data(idx, CounterModel::PieceIdRole).toInt();
+        }
+    }
+    check(upper16Id >= 0, "Found Upper counter on Masters step 16");
+    resumed.selectCounterById(upper16Id);
+    check(resumed.selectedFrom() == 8 && resumed.previewTo() == 12 && resumed.previewIsCapture(),
+          "Clicking Upper counter on step 16 previews Lower capture 8 -> 12");
+    resumed.selectCounterById(upper16Id);
+    resumed.skipMoveAnimation();
+    check(resumed.upperReserve() == 6 && resumed.activeSide() == 1 && resumed.canRoll(),
+          "Confirming end-loop capture returns Upper to reserve and grants Lower bonus roll");
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -748,6 +840,7 @@ int main(int argc, char *argv[])
     test_ai_move_handoff();
     test_bearing_off();
     test_capture_clicking_opponent_counter();
+    test_masters_controller_flow();
 
     if (failures > 0) {
         std::cerr << failures << " controller test(s) failed\n";

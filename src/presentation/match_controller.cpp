@@ -69,7 +69,7 @@ QVariant CounterModel::data(const QModelIndex &index, int role) const
     case SelectedRole: return item.selected;
     case HintedRole: return item.hinted;
     case InReserveRole: return item.step == 0;
-    case FinishedRole: return item.step >= 15;
+    case FinishedRole: return item.step >= m_exitStep;
     default: return {};
     }
 }
@@ -118,12 +118,19 @@ MatchController::MatchController(QObject *parent)
         m_reducedMotion = true;
         m_environmentSetting = EnvCourtyardUr;
     }
+    m_counters.setExitStep(m_rules.exit_step());
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
-    m_lastRoll = ur::DiceRoll::from_pattern(0b0101); // Preview pose: 2 marked, 2 unmarked.
+    const auto lowerPreview = (m_rules.dice_count == 3)
+        ? ur::DiceRoll::from_pattern(0b010)
+        : ur::DiceRoll::from_pattern(0b0101);
+    const auto upperPreview = (m_rules.dice_count == 3)
+        ? ur::DiceRoll::from_pattern(0b101)
+        : ur::DiceRoll::from_pattern(0b1010);
+    m_lastRoll = lowerPreview;
     m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(
-        ur::DiceRoll::from_pattern(0b0101), 1928, ur::Side::lower);
+        lowerPreview, 1928, ur::Side::lower, m_rules.dice_count);
     m_diceSims[ur::side_index(ur::Side::upper)].prepare_throw(
-        ur::DiceRoll::from_pattern(0b1010), 1929, ur::Side::upper);
+        upperPreview, 1929, ur::Side::upper, m_rules.dice_count);
     m_activeDiceSide = ur::Side::lower;
     syncCountersFromPosition();
     updateDicePoses(1.0f, 1.0f);
@@ -180,7 +187,7 @@ QVector3D MatchController::counterWorldPos(ur::Side side, int step, int slot) co
         // Three short stacks, filled in arrival order. The bevelled discs are 4.84 mm tall.
         return QVector3D(93.25f + 26 * (s % 3), 4.85f * (s / 3), 103 * zSign);
     }
-    const auto sq = ur::step_to_square(side, step);
+    const auto sq = ur::step_to_square(side, step, m_rules);
     if (!sq)
         return QVector3D(0.0f, kBoardTopY, 0.0f);
     return squareWorldPos(sq->column, sq->row);
@@ -273,6 +280,7 @@ void MatchController::updateDicePoses(float physicsT, float shotS)
     static const QString kRotation = QStringLiteral("rotation");
     static const QString kMarked = QStringLiteral("marked");
     static const QString kActive = QStringLiteral("active");
+    static const QString kVisible = QStringLiteral("visible");
 
     const bool fullRefresh = (m_dicePoses.size() != 8) || !m_isRolling || clampedPhys == 0.0f;
     if (m_dicePoses.size() != 8)
@@ -298,6 +306,7 @@ void MatchController::updateDicePoses(float physicsT, float shotS)
             entry.insert(kRotation, p.rotation);
             entry.insert(kMarked, p.marked);
             entry.insert(kActive, activeFlag);
+            entry.insert(kVisible, i < m_rules.dice_count);
             m_dicePoses[slot] = std::move(entry);
         }
     }
@@ -329,8 +338,8 @@ QVariantList MatchController::lastRollDice() const
     QVariantList list;
     if (!m_lastRoll)
         return list;
-    for (bool b : m_lastRoll->dice)
-        list.append(b);
+    for (int i = 0; i < m_rules.dice_count && i < 4; ++i)
+        list.append(m_lastRoll->dice[static_cast<std::size_t>(i)]);
     return list;
 }
 
@@ -339,6 +348,36 @@ int MatchController::winnerSide() const
     if (!m_pos.winner)
         return -1;
     return static_cast<int>(ur::side_index(*m_pos.winner));
+}
+
+void MatchController::setRuleset(int rulesetId)
+{
+    const ur::Ruleset next = (rulesetId == RulesMasters) ? ur::masters_rules() : ur::finkel_rules();
+    if (m_rules == next)
+        return;
+    m_rules = next;
+    m_counters.setExitStep(m_rules.exit_step());
+    if (m_inTitleScreen) {
+        m_pos = ur::initial_position(ur::Side::lower, m_rules);
+        const auto lowerPreview = (m_rules.dice_count == 3)
+            ? ur::DiceRoll::from_pattern(0b010)
+            : ur::DiceRoll::from_pattern(0b0101);
+        const auto upperPreview = (m_rules.dice_count == 3)
+            ? ur::DiceRoll::from_pattern(0b101)
+            : ur::DiceRoll::from_pattern(0b1010);
+        m_lastRoll = lowerPreview;
+        m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(
+            lowerPreview, 1928, ur::Side::lower, m_rules.dice_count);
+        m_diceSims[ur::side_index(ur::Side::upper)].prepare_throw(
+            upperPreview, 1929, ur::Side::upper, m_rules.dice_count);
+        updateDicePoses(1.0f, 1.0f);
+        syncCountersFromPosition();
+        updateStatusHeadline();
+    }
+    saveSettings();
+    checkSavedMatchExists();
+    emit settingsChanged();
+    emit stateChanged();
 }
 
 void MatchController::setDifficulty(int d)
@@ -486,7 +525,9 @@ void MatchController::startVsComputer(int difficultyIndex)
     m_inTitleScreen = false;
     m_rollsInMatch = 0;
 
+    m_counters.setExitStep(m_rules.exit_step());
     m_record = ur::MatchRecord{};
+    m_record.ruleset = std::string(m_rules.id);
     m_record.mode = "vs_computer";
     m_record.ai_difficulty = std::string(ur::ai::difficulty_to_string(m_difficulty));
     m_record.human_side = m_humanSide;
@@ -496,10 +537,22 @@ void MatchController::startVsComputer(int difficultyIndex)
     m_sound.setCue(ur::audio::Cue::Opening);
     m_lastRoll.reset();
     m_activeDiceSide = ur::Side::lower;
+    const auto lowerPreview = (m_rules.dice_count == 3)
+        ? ur::DiceRoll::from_pattern(0b010)
+        : ur::DiceRoll::from_pattern(0b0101);
+    const auto upperPreview = (m_rules.dice_count == 3)
+        ? ur::DiceRoll::from_pattern(0b101)
+        : ur::DiceRoll::from_pattern(0b1010);
+    m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(
+        lowerPreview, 1928, ur::Side::lower, m_rules.dice_count);
+    m_diceSims[ur::side_index(ur::Side::upper)].prepare_throw(
+        upperPreview, 1929, ur::Side::upper, m_rules.dice_count);
     updateDicePoses(1.0f, 1.0f);
     clearSelection();
     m_hintMessage.clear();
-    m_feedbackMessage = QStringLiteral("Cast the four dice to decide who begins the match.");
+    m_feedbackMessage = (m_rules.dice_count == 3)
+        ? QStringLiteral("Cast the three dice to decide who begins the match.")
+        : QStringLiteral("Cast the four dice to decide who begins the match.");
     syncCountersFromPosition();
     updateStatusHeadline();
     persistMatch();
@@ -524,7 +577,9 @@ void MatchController::startTwoPlayers()
     m_inTitleScreen = false;
     m_rollsInMatch = 0;
 
+    m_counters.setExitStep(m_rules.exit_step());
     m_record = ur::MatchRecord{};
+    m_record.ruleset = std::string(m_rules.id);
     m_record.mode = "two_players";
     m_record.first_roller = ur::Side::lower;
 
@@ -532,6 +587,16 @@ void MatchController::startTwoPlayers()
     m_sound.setCue(ur::audio::Cue::Opening);
     m_lastRoll.reset();
     m_activeDiceSide = ur::Side::lower;
+    const auto lowerPreview = (m_rules.dice_count == 3)
+        ? ur::DiceRoll::from_pattern(0b010)
+        : ur::DiceRoll::from_pattern(0b0101);
+    const auto upperPreview = (m_rules.dice_count == 3)
+        ? ur::DiceRoll::from_pattern(0b101)
+        : ur::DiceRoll::from_pattern(0b1010);
+    m_diceSims[ur::side_index(ur::Side::lower)].prepare_throw(
+        lowerPreview, 1928, ur::Side::lower, m_rules.dice_count);
+    m_diceSims[ur::side_index(ur::Side::upper)].prepare_throw(
+        upperPreview, 1929, ur::Side::upper, m_rules.dice_count);
     updateDicePoses(1.0f, 1.0f);
     clearSelection();
     m_hintMessage.clear();
@@ -562,7 +627,13 @@ void MatchController::resumeSavedMatch()
         clearSavedMatch();
         return;
     }
-    auto replayed = ur::replay_match(*parsed, m_rules);
+    const auto savedRules = ur::ruleset_from_id(parsed->ruleset);
+    if (!savedRules) {
+        setFeedback(QStringLiteral("Saved match uses an unsupported ruleset."));
+        clearSavedMatch();
+        return;
+    }
+    auto replayed = ur::replay_match(*parsed, *savedRules);
     if (!replayed.ok) {
         setFeedback(QStringLiteral("Saved match was inconsistent and could not be resumed."));
         clearSavedMatch();
@@ -577,6 +648,9 @@ void MatchController::resumeSavedMatch()
     m_cinematicActive = false;
     m_hasPendingRoll = false;
 
+    m_rules = *savedRules;
+    m_counters.setExitStep(m_rules.exit_step());
+    saveSettings();
     m_record = *parsed;
     m_pos = replayed.final_position;
     m_sound.setCue(ur::audio::matchCue(m_pos));
@@ -614,11 +688,15 @@ void MatchController::resumeSavedMatch()
     for (auto side : {ur::Side::upper, ur::Side::lower}) {
         const std::size_t sIdx = ur::side_index(side);
         if (lastRollBySide[sIdx]) {
-            m_diceSims[sIdx].prepare_throw(*lastRollBySide[sIdx], 9917 + lastRollStep[sIdx], side);
+            m_diceSims[sIdx].prepare_throw(*lastRollBySide[sIdx], 9917 + lastRollStep[sIdx],
+                                           side, m_rules.dice_count);
         } else {
-            const auto preview = (side == ur::Side::lower) ? ur::DiceRoll::from_pattern(0b0101)
-                                                           : ur::DiceRoll::from_pattern(0b1010);
-            m_diceSims[sIdx].prepare_throw(preview, 1928 + sIdx, side);
+            const auto preview = (m_rules.dice_count == 3)
+                ? ((side == ur::Side::lower) ? ur::DiceRoll::from_pattern(0b010)
+                                             : ur::DiceRoll::from_pattern(0b101))
+                : ((side == ur::Side::lower) ? ur::DiceRoll::from_pattern(0b0101)
+                                             : ur::DiceRoll::from_pattern(0b1010));
+            m_diceSims[sIdx].prepare_throw(preview, 1928 + sIdx, side, m_rules.dice_count);
         }
     }
     m_activeDiceSide = lastRoller.value_or(m_pos.active_side);
@@ -674,8 +752,8 @@ void MatchController::rollDice()
     m_hintMessage.clear();
     m_hintedFrom = -1;
 
-    // Record the four independent dice BEFORE animation begins!
-    const ur::DiceRoll roll = ur::DiceRoll::random(m_rng);
+    // Record the independent dice BEFORE animation begins!
+    const ur::DiceRoll roll = ur::DiceRoll::random(m_rng, m_rules);
     const ur::Side roller = m_pos.active_side;
     const auto stepRes = ur::apply_roll(m_pos, roll, m_rules);
     if (!stepRes.ok)
@@ -692,7 +770,7 @@ void MatchController::rollDice()
     const std::uint64_t seed = m_rng();
     m_activeDiceSide = roller;
     auto &sim = m_diceSims[ur::side_index(roller)];
-    sim.prepare_throw(roll, seed, roller);
+    sim.prepare_throw(roll, seed, roller, m_rules.dice_count);
     sim.prepare_camera(m_userCamPos, m_userCamTarget, m_userCamFov);
     m_pendingImpacts = sim.impact_events();
     m_nextImpactIndex = 0;
@@ -774,28 +852,34 @@ void MatchController::finishRollAnimation()
     // Interpret turn events into clear player-facing feedback.
     QString msg;
     for (const auto &ev : res.events) {
+        const int rollVal = ev.roll.total(m_rules);
+        const bool allBlankFour = m_rules.zero_rolls_four && ev.roll.total() == 0;
         switch (ev.kind) {
         case ur::EventKind::OpeningRolled:
-            msg = QStringLiteral("%1 rolled %2.").arg(sideName(ev.side)).arg(ev.roll.total());
+            msg = allBlankFour
+                ? QStringLiteral("%1 rolled 4 (all blank).").arg(sideName(ev.side))
+                : QStringLiteral("%1 rolled %2.").arg(sideName(ev.side)).arg(rollVal);
             break;
         case ur::EventKind::OpeningTied:
             msg = QStringLiteral("Both sides rolled %1 — tied! Reroll to decide who starts.")
-                      .arg(ev.roll.total());
+                      .arg(rollVal);
             break;
         case ur::EventKind::OpeningDecided:
             msg = QStringLiteral("%1 wins the opening throw and rolls afresh for the first turn.")
                       .arg(sideName(ev.side));
             break;
         case ur::EventKind::DiceRolled:
-            msg = QStringLiteral("%1 rolled %2.").arg(sideName(ev.side)).arg(ev.roll.total());
+            msg = allBlankFour
+                ? QStringLiteral("%1 rolled 4 (all blank).").arg(sideName(ev.side))
+                : QStringLiteral("%1 rolled %2.").arg(sideName(ev.side)).arg(rollVal);
             break;
         case ur::EventKind::TurnPassed:
-            if (ev.roll.total() == 0) {
+            if (rollVal == 0) {
                 msg = QStringLiteral("%1 rolled 0 and passes the turn.").arg(sideName(ev.side));
             } else {
                 msg = QStringLiteral("%1 rolled %2, with no legal move — turn passes.")
                           .arg(sideName(ev.side))
-                          .arg(ev.roll.total());
+                          .arg(rollVal);
             }
             break;
         default:
@@ -836,18 +920,19 @@ void MatchController::selectCounterById(int pieceId)
     // 2) If it can be legally captured by one of our counters, select & preview that capture!
     // 3) If it sits on the protected central rosette, explain why it cannot be captured.
     if (item.side != m_pos.active_side) {
-        if (item.step >= 1 && item.step <= m_rules.route_length && m_rules.is_shared(item.step)) {
-            if (m_selectedFrom >= 0 && m_previewCapture && m_previewTo == item.step) {
+        const int myStep = m_rules.opponent_step(item.step);
+        if (myStep > 0) {
+            if (m_selectedFrom >= 0 && m_previewCapture && m_previewTo == myStep) {
                 confirmSelectedMove();
                 return;
             }
             for (const auto &m : ur::legal_moves(m_pos, m_rules)) {
-                if (m.captures && m.to == item.step) {
+                if (m.captures && m.to == myStep) {
                     selectOrigin(m.from);
                     return;
                 }
             }
-            if (m_rules.is_safe_rosette(item.step)) {
+            if (m_rules.is_safe_rosette(myStep)) {
                 m_sound.playBlocked(item.pose.position.x());
                 setFeedback(QStringLiteral("The central flower protects that counter from capture."));
                 return;
@@ -906,15 +991,15 @@ void MatchController::previewOrigin(int fromStep, int pieceId)
         return;
     m_sound.playCounterSelect(m_counters.items()[m_selectedPieceId].pose.position.x());
 
-    const int roll = m_pos.current_roll->total();
+    const int roll = m_pos.current_roll->total(m_rules);
     const int toStep = fromStep + roll;
     const ur::Side side = m_pos.active_side;
     const ur::Side opp = ur::opponent(side);
+    const int oppTo = (toStep < m_rules.exit_step()) ? m_rules.opponent_step(toStep) : 0;
 
     m_selectedFrom = fromStep;
     m_previewTo = toStep;
-    m_previewCapture = (toStep < m_rules.exit_step()) && m_rules.is_shared(toStep)
-        && m_pos.has_piece(opp, toStep);
+    m_previewCapture = oppTo > 0 && m_pos.has_piece(opp, oppTo);
     m_previewRosette = (toStep < m_rules.exit_step()) && m_rules.is_rosette(toStep);
 
     if (toStep == m_rules.exit_step()) {
@@ -923,7 +1008,7 @@ void MatchController::previewOrigin(int fromStep, int pieceId)
                              .arg(fromStep)
                              .arg(roll);
     } else {
-        const auto sq = ur::step_to_square(side, toStep);
+        const auto sq = ur::step_to_square(side, toStep, m_rules);
         m_previewDestPos = sq ? squareWorldPos(sq->column, sq->row) : QVector3D();
         QString desc = (fromStep == 0)
             ? QStringLiteral("Enter on square %1").arg(toStep)
@@ -942,7 +1027,7 @@ void MatchController::previewOrigin(int fromStep, int pieceId)
     const int startStep = std::max(1, fromStep + 1);
     const int endStep = std::min(m_rules.route_length, toStep);
     for (int s = startStep; s <= endStep; ++s) {
-        if (auto sq = ur::step_to_square(side, s)) {
+        if (auto sq = ur::step_to_square(side, s, m_rules)) {
             const QVector3D wp = squareWorldPos(sq->column, sq->row);
             path.append(QVariantMap{
                 {"step", s},
@@ -971,7 +1056,7 @@ void MatchController::clickSquare(int column, int row)
         return;
 
     const ur::Side side = m_pos.active_side;
-    const auto stepOpt = ur::square_to_step(side, column, row);
+    const auto stepOpt = ur::square_to_step(side, column, row, m_rules);
     if (!stepOpt)
         return;
     const int clickedStep = *stepOpt;
@@ -1118,7 +1203,8 @@ void MatchController::commitMove(const ur::Move &move)
 
     const int id = m_selectedPieceId >= 0 ? m_selectedPieceId : findCounter(move.side, move.from);
     const auto other = ur::opponent(move.side);
-    const int victim = move.captures ? findCounter(other, move.to) : -1;
+    const int oppVictimStep = move.captures ? m_rules.opponent_step(move.to) : 0;
+    const int victim = (move.captures && oppVictimStep > 0) ? findCounter(other, oppVictimStep) : -1;
     if (id < 0 || (move.captures && victim < 0))
         return;
 
@@ -1134,8 +1220,9 @@ void MatchController::commitMove(const ur::Move &move)
     m_lastMovePath.clear();
     for (int step = move.from + 1; step <= move.to; ++step) {
         const auto at = counterWorldPos(move.side, step, m_pos.finished[ur::side_index(move.side)]);
+        const int oppStep = m_rules.opponent_step(step);
         const bool occupied = m_pos.has_piece(move.side, step)
-            || (m_rules.is_shared(step) && m_pos.has_piece(other, step));
+            || (oppStep > 0 && m_pos.has_piece(other, oppStep));
         route.push_back({at, occupied});
         m_lastMovePath.append(QVariantMap{{"pieceId", id}, {"step", step},
                                           {"x", at.x()}, {"y", at.y()}, {"z", at.z()}});
@@ -1374,7 +1461,7 @@ void MatchController::updateStatusHeadline()
     } else {
         m_statusHeadline = QStringLiteral("%1 to Move (%2)")
                                .arg(sideName(m_pos.active_side))
-                               .arg(m_pos.current_roll ? m_pos.current_roll->total() : 0);
+                               .arg(m_pos.current_roll ? m_pos.current_roll->total(m_rules) : 0);
     }
 }
 
@@ -1386,7 +1473,7 @@ void MatchController::setFeedback(const QString &msg)
 
 QString MatchController::blockedReasonText(ur::BlockedReason reason, int fromStep) const
 {
-    const int roll = m_pos.current_roll ? m_pos.current_roll->total() : 0;
+    const int roll = m_pos.current_roll ? m_pos.current_roll->total(m_rules) : 0;
     const int target = fromStep + roll;
     switch (reason) {
     case ur::BlockedReason::OccupiedByFriendly:
@@ -1419,6 +1506,7 @@ void MatchController::setSaveDirectory(const QString &dir)
 {
     m_saveDirectoryOverride = dir;
     loadSettings();
+    m_counters.setExitStep(m_rules.exit_step());
     emit settingsChanged();
     checkSavedMatchExists();
 }
@@ -1432,6 +1520,9 @@ void MatchController::loadSettings()
         : std::make_unique<QSettings>(m_saveDirectoryOverride + QStringLiteral("/settings.ini"),
                                       QSettings::IniFormat);
 
+    const QString savedRulesetId = store->value(QStringLiteral("ruleset"), QStringLiteral("finkel")).toString();
+    if (auto parsedRules = ur::ruleset_from_id(savedRulesetId.toStdString()))
+        m_rules = *parsedRules;
     m_difficulty = static_cast<ur::ai::Difficulty>(
         std::clamp(store->value(QStringLiteral("difficulty"),
                                 static_cast<int>(ur::ai::Difficulty::Apprentice)).toInt(), 0, 3));
@@ -1462,6 +1553,8 @@ void MatchController::saveSettings() const
         : std::make_unique<QSettings>(m_saveDirectoryOverride + QStringLiteral("/settings.ini"),
                                       QSettings::IniFormat);
 
+    store->setValue(QStringLiteral("ruleset"), QString::fromLatin1(m_rules.id.data(),
+                                                                   static_cast<qsizetype>(m_rules.id.size())));
     store->setValue(QStringLiteral("difficulty"), static_cast<int>(m_difficulty));
     store->setValue(QStringLiteral("diceCameraMode"), m_diceCameraMode);
     store->setValue(QStringLiteral("environmentSetting"), m_environmentSetting);
@@ -1483,7 +1576,10 @@ QString MatchController::saveFilePath() const
     const QString dir = m_saveDirectoryOverride.isEmpty()
         ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
         : m_saveDirectoryOverride;
-    return dir + QStringLiteral("/autosave.json");
+    const QString filename = mastersRules()
+        ? QStringLiteral("/autosave-masters.json")
+        : QStringLiteral("/autosave.json");
+    return dir + filename;
 }
 
 void MatchController::persistMatch()

@@ -41,7 +41,8 @@ public:
     DiceThrowSimulation();
 
     // Configure a new throw whose result is already fixed in `roll`.
-    void prepare_throw(ur::DiceRoll roll, std::uint64_t variation_seed, ur::Side roller);
+    void prepare_throw(ur::DiceRoll roll, std::uint64_t variation_seed,
+                       ur::Side roller, int dice_count = 4);
 
     // Anchor the cinematic camera's start/return pose to the player's exact current camera.
     void prepare_camera(const QVector3D &user_pos, const QVector3D &user_target, float user_fov);
@@ -95,6 +96,7 @@ private:
     QVector3D m_midCluster{};
     QVector3D m_endCluster{};
     ur::Side m_roller{ur::Side::lower};
+    int m_diceCount{4};
     bool m_clink{false};
     float m_sideSign{1.0f};
     float m_throwDir{1.0f};

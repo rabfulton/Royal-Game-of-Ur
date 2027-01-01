@@ -800,6 +800,7 @@ Item {
                 id: dieNode
                 required property int index
                 readonly property var modelData: sceneRoot.match.dicePoses[index]
+                visible: Boolean(modelData.visible)
                 position: modelData.position
 
                 readonly property bool showScoreEffect: dieNode.modelData.active

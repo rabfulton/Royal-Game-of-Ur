@@ -51,8 +51,9 @@ QQuaternion DiceThrowSimulation::resting_orientation(bool marked, float yaw_deg,
 }
 
 void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variation_seed,
-                                        ur::Side roller)
+                                        ur::Side roller, int dice_count)
 {
+    m_diceCount = std::clamp(dice_count, 1, 4);
     std::mt19937_64 rng(variation_seed
                         ^ (static_cast<std::uint64_t>(roll.pattern()) * 0x9e3779b97f4a7c15ull));
     std::uniform_real_distribution<float> u_yaw(-180.0f, 180.0f);
@@ -62,26 +63,40 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
     std::uniform_real_distribution<float> u_spin(440.0f, 700.0f);
     std::uniform_real_distribution<float> u_axis(-1.0f, 1.0f);
 
-    // Four clean landing pockets on each player's side of the inlaid bridge,
+    // Clean landing pockets on each player's side of the inlaid bridge,
     // between their reserve (-X) and finished stacks (+X), ordered left-to-right from their seat.
     m_roller = roller;
     m_sideSign = (roller == ur::Side::lower) ? 1.0f : -1.0f;
     m_throwDir = m_sideSign;
 
-    const std::array<QVector3D, 4> lower_slots = {
+    const std::array<QVector3D, 4> lower_slots_4 = {
         QVector3D(-31.0f, kDieRestingY, 102.0f),
         QVector3D(-2.0f, kDieRestingY, 108.0f),
         QVector3D(27.0f, kDieRestingY, 94.0f),
         QVector3D(56.0f, kDieRestingY, 102.0f),
     };
-    const std::array<QVector3D, 4> upper_slots = {
+    const std::array<QVector3D, 4> upper_slots_4 = {
         QVector3D(56.0f, kDieRestingY, -102.0f),
         QVector3D(27.0f, kDieRestingY, -94.0f),
         QVector3D(-2.0f, kDieRestingY, -108.0f),
         QVector3D(-31.0f, kDieRestingY, -102.0f),
     };
-    const auto &base_slots = (roller == ur::Side::lower) ? lower_slots : upper_slots;
-    // Release all four dice from one cupped hand on the roller's near-left edge,
+    const std::array<QVector3D, 4> lower_slots_3 = {
+        QVector3D(-22.0f, kDieRestingY, 104.0f),
+        QVector3D(12.0f, kDieRestingY, 95.0f),
+        QVector3D(46.0f, kDieRestingY, 104.0f),
+        QVector3D(46.0f, kDieRestingY, 104.0f),
+    };
+    const std::array<QVector3D, 4> upper_slots_3 = {
+        QVector3D(46.0f, kDieRestingY, -104.0f),
+        QVector3D(12.0f, kDieRestingY, -95.0f),
+        QVector3D(-22.0f, kDieRestingY, -104.0f),
+        QVector3D(-22.0f, kDieRestingY, -104.0f),
+    };
+    const auto &base_slots = (m_diceCount == 3)
+        ? ((roller == ur::Side::lower) ? lower_slots_3 : upper_slots_3)
+        : ((roller == ur::Side::lower) ? lower_slots_4 : upper_slots_4);
+    // Release the dice from one cupped hand on the roller's near-left edge,
     // fanning cleanly through the open corridor between reserve and finished stacks.
     const float hand_origin_x = (roller == ur::Side::lower) ? -42.0f : 66.0f;
 
@@ -123,9 +138,11 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
 
         tr.target_rot = resting_orientation(tr.marked, u_yaw(rng), static_cast<int>(i));
 
-        sum_start += tr.start_pos;
-        sum_mid += tr.bounce1_pos;
-        sum_end += tr.end_pos;
+        if (static_cast<int>(i) < m_diceCount) {
+            sum_start += tr.start_pos;
+            sum_mid += tr.bounce1_pos;
+            sum_end += tr.end_pos;
+        }
     }
 
     // Vary the rhythm after generating the poses so saved throws keep their resting spots.
@@ -142,7 +159,7 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
     }
 
     // Occasionally bring the inner stones together on the second impact, then fan out.
-    m_clink = std::bernoulli_distribution(0.28)(rng);
+    m_clink = (m_diceCount >= 3) && std::bernoulli_distribution(0.28)(rng);
     if (m_clink) {
         auto &a = m_tracks[1];
         auto &b = m_tracks[2];
@@ -160,9 +177,10 @@ void DiceThrowSimulation::prepare_throw(ur::DiceRoll roll, std::uint64_t variati
         }
     }
 
-    m_startCluster = sum_start * 0.25f;
-    m_midCluster = sum_mid * 0.25f;
-    m_endCluster = sum_end * 0.25f;
+    const float invCount = 1.0f / static_cast<float>(m_diceCount);
+    m_startCluster = sum_start * invCount;
+    m_midCluster = sum_mid * invCount;
+    m_endCluster = sum_end * invCount;
 }
 
 void DiceThrowSimulation::prepare_camera(const QVector3D &user_pos, const QVector3D &user_target,
@@ -262,9 +280,9 @@ QVector3D DiceThrowSimulation::cluster_center(float t) const
 {
     const auto poses = sample(t);
     QVector3D sum(0.0f, 0.0f, 0.0f);
-    for (const auto &p : poses)
-        sum += p.position;
-    return sum * 0.25f;
+    for (int i = 0; i < m_diceCount; ++i)
+        sum += poses[static_cast<std::size_t>(i)].position;
+    return sum / static_cast<float>(m_diceCount);
 }
 
 CameraShotFrame DiceThrowSimulation::sample_camera(float s) const
@@ -348,7 +366,7 @@ std::vector<DieImpactEvent> DiceThrowSimulation::impact_events() const
     // Subtle pitch differentiation across the four individual hand-carved stones.
     constexpr std::array<float, 4> kStonePitch = {0.95f, 1.02f, 0.98f, 1.06f};
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < m_diceCount; ++i) {
         const DieTrack &tr = m_tracks[static_cast<std::size_t>(i)];
         const float pitch = kStonePitch[static_cast<std::size_t>(i)];
 

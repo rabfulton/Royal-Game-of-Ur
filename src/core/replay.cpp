@@ -25,7 +25,8 @@ ReplayOutcome replay_match(const MatchRecord &record, const Ruleset &rules)
         const auto &act = record.actions[i];
         StepResult step;
         if (act.kind == ActionKind::Roll) {
-            if (act.roll_pattern > 15) {
+            const unsigned maxPattern = (1u << rules.dice_count) - 1u;
+            if (act.roll_pattern > maxPattern) {
                 out.failed_action_index = i;
                 out.error = "Invalid dice pattern";
                 return out;

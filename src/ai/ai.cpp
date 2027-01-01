@@ -14,31 +14,10 @@ namespace ur::ai {
 
 namespace {
 
-// Exact 4-tetrahedral-die probabilities for totals 0..4: 1, 4, 6, 4, 1 out of 16.
-constexpr std::array<double, 5> kRollProb = {
-    1.0 / 16.0,
-    4.0 / 16.0,
-    6.0 / 16.0,
-    4.0 / 16.0,
-    1.0 / 16.0,
-};
-
-// Order chance branches by decreasing probability so Star1 bounds tighten fastest.
-constexpr std::array<int, 5> kRollOrder = {2, 1, 3, 4, 0};
-
-// Probability remaining AFTER index i in kRollOrder.
-constexpr std::array<double, 5> kProbAfter = {
-    10.0 / 16.0, // after 2 (6/16)
-    6.0 / 16.0,  // after 1 (4/16)
-    2.0 / 16.0,  // after 3 (4/16)
-    1.0 / 16.0,  // after 4 (1/16)
-    0.0,         // after 0 (1/16)
-};
-
 // Positional value of occupying square s (1..14) in Finkel's Royal Game of Ur.
 // Note: squares 4 and 14 do NOT carry a permanent "stay-on-rosette" bonus because
 // extra rolls are only earned on landing; staying on 4 or 14 blocks trailing pieces.
-constexpr std::array<double, 15> kSquareVal = {
+constexpr std::array<double, 15> kFinkelSquareVal = {
     0.0,  // 0: reserve
     3.5,  // 1: private start
     6.0,  // 2: prime staging for rosette 4 (6/16)
@@ -56,8 +35,39 @@ constexpr std::array<double, 15> kSquareVal = {
     45.0, // 14: safe exit rosette (only exits on 1 = 4/16)
 };
 
+// Positional value of occupying square s (1..16) in Masters' Royal Game of Ur.
+// Rolls 1 and 2 are equally common (3/8 each), rolls 3 and 4 are 1/8 each,
+// rosettes fall every 4th square (4, 8, 12, 16), and no shared square is safe.
+constexpr std::array<double, 17> kMastersSquareVal = {
+    0.0,  // 0: reserve
+    3.0,  // 1: private start
+    5.5,  // 2: 2 behind rosette 4 (3/8)
+    7.5,  // 3: 1 behind rosette 4 (3/8)
+    9.5,  // 4: rosette 1 (private)
+    11.5, // 5: shared center entry
+    14.5, // 6: 2 behind rosette 8 (3/8)
+    17.0, // 7: 1 behind rosette 8 (3/8)
+    19.5, // 8: rosette 2 (unsafe)
+    22.0, // 9: shared bridge
+    25.0, // 10: 2 behind rosette 12 (3/8)
+    28.0, // 11: 1 behind rosette 12 (3/8)
+    31.0, // 12: rosette 3 (head-to-head with opp 16)
+    34.5, // 13: head-to-head with opp 15 (exits on 4 = 1/8)
+    38.0, // 14: far end center (exits on 3 = 1/8, 2 behind rosette 16)
+    42.0, // 15: 1 behind rosette 16 (exits on 2 = 3/8)
+    46.5, // 16: final rosette (exits on 1 = 3/8, vulnerable to opp 8..11)
+};
+
 constexpr double kEvalScale = 58.0;
 constexpr double kEvalCap = 0.95; // Terminal wins are +-1.0, strictly outside non-terminal range.
+
+constexpr std::array<double, 5> roll_probabilities(const Ruleset &r) noexcept
+{
+    if (r.dice_count == 3 && r.zero_rolls_four) {
+        return {0.0, 3.0 / 8.0, 3.0 / 8.0, 1.0 / 8.0, 1.0 / 8.0};
+    }
+    return {1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0};
+}
 
 struct FastRules {
     int pieces{7};
@@ -67,12 +77,19 @@ struct FastRules {
     int shared_last{12};
     int safe_rosette{8};
     bool extra_roll{true};
-    std::array<int, 3> rosettes{4, 8, 14};
-    std::uint16_t shared_mask{0};
-    std::uint16_t rosette_mask{0};
-    std::uint16_t safe_mask{0};
-    std::uint16_t before_safe_mask{0};
-    std::uint16_t start_lane_mask{0};
+    bool is_masters{false};
+    std::array<int, 4> rosettes{4, 8, 14, 0};
+    std::array<int, 17> opp_step_map{};
+    std::uint32_t shared_mask{0};
+    std::uint32_t rosette_mask{0};
+    std::uint32_t safe_mask{0};
+    std::uint32_t before_safe_mask{0};
+    std::uint32_t start_lane_mask{0};
+
+    int num_rolls{5};
+    std::array<double, 5> roll_prob{};
+    std::array<int, 5> roll_order{};
+    std::array<double, 5> prob_after{};
 
     explicit FastRules(const Ruleset &r) noexcept
         : pieces(r.pieces_per_player)
@@ -82,26 +99,42 @@ struct FastRules {
         , shared_last(r.shared_last_step)
         , safe_rosette(r.safe_rosette_step)
         , extra_roll(r.rosette_grants_extra_roll)
+        , is_masters(r.route_length == 16 && r.zero_rolls_four)
         , rosettes(r.rosette_steps)
+        , roll_prob(roll_probabilities(r))
     {
-        for (int s = shared_first; s <= shared_last; ++s)
-            shared_mask |= static_cast<std::uint16_t>(1u << s);
+        for (int s = 1; s <= route_len && s <= 16; ++s) {
+            const int opp_s = r.opponent_step(s);
+            opp_step_map[static_cast<std::size_t>(s)] = opp_s;
+            if (opp_s > 0)
+                shared_mask |= (1u << s);
+        }
         for (int s : rosettes) {
             if (s >= 1 && s <= route_len)
-                rosette_mask |= static_cast<std::uint16_t>(1u << s);
+                rosette_mask |= (1u << s);
         }
         if (safe_rosette >= 1 && safe_rosette <= route_len) {
-            safe_mask = static_cast<std::uint16_t>(1u << safe_rosette);
+            safe_mask = (1u << safe_rosette);
             for (int s = 1; s < safe_rosette; ++s)
-                before_safe_mask |= static_cast<std::uint16_t>(1u << s);
+                before_safe_mask |= (1u << s);
         }
         for (int s = 1; s < shared_first - 1; ++s)
-            start_lane_mask |= static_cast<std::uint16_t>(1u << s);
+            start_lane_mask |= (1u << s);
+
+        if (r.dice_count == 3 && r.zero_rolls_four) {
+            num_rolls = 4;
+            roll_order = {1, 2, 3, 4, 0};
+            prob_after = {5.0 / 8.0, 2.0 / 8.0, 1.0 / 8.0, 0.0, 0.0};
+        } else {
+            num_rolls = 5;
+            roll_order = {2, 1, 3, 4, 0};
+            prob_after = {10.0 / 16.0, 6.0 / 16.0, 2.0 / 16.0, 1.0 / 16.0, 0.0};
+        }
     }
 };
 
 struct FastState {
-    std::uint16_t board[2]{0, 0};
+    std::uint32_t board[2]{0, 0};
     std::uint8_t reserve[2]{7, 7};
     std::uint8_t finished[2]{0, 0};
     std::uint8_t active{1}; // 0 = upper, 1 = lower
@@ -120,15 +153,15 @@ FastState to_fast(const Position &pos) noexcept
     return s;
 }
 
-// Lossless 45-bit canonical key for a chance-node FastState (zero collisions).
+// Lossless 45-bit canonical key for a chance-node FastState (16 bits per board + counts + side).
 inline std::uint64_t pack_key(const FastState &s) noexcept
 {
-    std::uint64_t k = static_cast<std::uint64_t>(s.board[0] & 0x7FFEu) >> 1;
-    k |= (static_cast<std::uint64_t>(s.board[1] & 0x7FFEu) >> 1) << 14;
-    k |= static_cast<std::uint64_t>(s.reserve[0] & 0xFu) << 28;
-    k |= static_cast<std::uint64_t>(s.reserve[1] & 0xFu) << 32;
-    k |= static_cast<std::uint64_t>(s.finished[0] & 0xFu) << 36;
-    k |= static_cast<std::uint64_t>(s.finished[1] & 0xFu) << 40;
+    std::uint64_t k = static_cast<std::uint64_t>((s.board[0] >> 1) & 0xFFFFu);
+    k |= static_cast<std::uint64_t>((s.board[1] >> 1) & 0xFFFFu) << 16;
+    k |= static_cast<std::uint64_t>(s.reserve[0] & 0x7u) << 32;
+    k |= static_cast<std::uint64_t>(s.reserve[1] & 0x7u) << 35;
+    k |= static_cast<std::uint64_t>(s.finished[0] & 0x7u) << 38;
+    k |= static_cast<std::uint64_t>(s.finished[1] & 0x7u) << 41;
     k |= static_cast<std::uint64_t>(s.active & 1u) << 44;
     return k;
 }
@@ -143,47 +176,52 @@ inline std::uint64_t mix_hash(std::uint64_t k) noexcept
     return k;
 }
 
-// Probability that `attacker` captures a counter sitting on `target_step` on their next roll.
-double single_roll_capture_prob_fast(std::uint16_t attacker_board, int target_step,
+// Probability that `attacker` captures a defender sitting on defender's `defender_step` next roll.
+double single_roll_capture_prob_fast(std::uint32_t attacker_board, int defender_step,
                                      const FastRules &r) noexcept
 {
-    const auto bit = static_cast<std::uint16_t>(1u << target_step);
+    const std::uint32_t bit = 1u << defender_step;
     if ((r.shared_mask & bit) == 0 || (r.safe_mask & bit) != 0)
         return 0.0;
+    const int atk_target = r.opp_step_map[static_cast<std::size_t>(defender_step)];
     double prob = 0.0;
     for (int d = 1; d <= 4; ++d) {
-        const int origin = target_step - d;
-        if (origin >= 1 && (attacker_board & static_cast<std::uint16_t>(1u << origin)) != 0)
-            prob += kRollProb[static_cast<std::size_t>(d)];
+        const int origin = atk_target - d;
+        if (origin >= 1 && (attacker_board & (1u << origin)) != 0)
+            prob += r.roll_prob[static_cast<std::size_t>(d)];
     }
     return prob;
 }
 
-double single_roll_capture_prob(const Position &pos, Side attacker, int target_step,
+double single_roll_capture_prob(const Position &pos, Side attacker, int defender_step,
                                 const Ruleset &rules) noexcept
 {
-    if (!rules.is_shared(target_step) || rules.is_safe_rosette(target_step))
+    const int atk_target = rules.opponent_step(defender_step);
+    if (atk_target == 0 || rules.is_safe_rosette(defender_step))
         return 0.0;
+    const auto probs = roll_probabilities(rules);
     double prob = 0.0;
     for (int d = 1; d <= 4; ++d) {
-        const int origin = target_step - d;
+        const int origin = atk_target - d;
         if (origin >= 1 && pos.has_piece(attacker, origin))
-            prob += kRollProb[static_cast<std::size_t>(d)];
+            prob += probs[static_cast<std::size_t>(d)];
     }
     return prob;
 }
 
-int likeliest_capture_roll(const Position &pos, Side attacker, int target_step,
+int likeliest_capture_roll(const Position &pos, Side attacker, int defender_step,
                            const Ruleset &rules) noexcept
 {
-    if (!rules.is_shared(target_step) || rules.is_safe_rosette(target_step))
+    const int atk_target = rules.opponent_step(defender_step);
+    if (atk_target == 0 || rules.is_safe_rosette(defender_step))
         return 0;
+    const auto probs = roll_probabilities(rules);
     int best_d = 0;
     double best_p = 0.0;
     for (int d = 1; d <= 4; ++d) {
-        const int origin = target_step - d;
-        if (origin >= 1 && pos.has_piece(attacker, origin) && kRollProb[d] > best_p) {
-            best_p = kRollProb[d];
+        const int origin = atk_target - d;
+        if (origin >= 1 && pos.has_piece(attacker, origin) && probs[static_cast<std::size_t>(d)] > best_p) {
+            best_p = probs[static_cast<std::size_t>(d)];
             best_d = d;
         }
     }
@@ -193,7 +231,9 @@ int likeliest_capture_roll(const Position &pos, Side attacker, int target_step,
 inline double square_base_value(int step, const FastRules &r) noexcept
 {
     if (r.route_len == 14 && step >= 1 && step <= 14)
-        return kSquareVal[static_cast<std::size_t>(step)];
+        return kFinkelSquareVal[static_cast<std::size_t>(step)];
+    if (r.route_len == 16 && step >= 1 && step <= 16)
+        return kMastersSquareVal[static_cast<std::size_t>(step)];
     double v = static_cast<double>(step) * 2.5;
     if (step > r.shared_last)
         v += 10.0;
@@ -204,26 +244,27 @@ inline double square_base_value(int step, const FastRules &r) noexcept
 double side_raw_score(const FastState &s, int me, const FastRules &r) noexcept
 {
     const int opp = me ^ 1;
-    const std::uint16_t my_b = s.board[me];
-    const std::uint16_t opp_b = s.board[opp];
+    const std::uint32_t my_b = s.board[me];
+    const std::uint32_t opp_b = s.board[opp];
     const bool my_turn = (s.active == me);
 
     double score = static_cast<double>(s.finished[me]) * 62.0;
 
-    // Count opponent counters still behind the central safe rosette (reserve + steps 1..7).
-    const int opp_behind_safe = static_cast<int>(s.reserve[opp])
-        + std::popcount(static_cast<unsigned>(opp_b & r.before_safe_mask));
+    // Count opponent counters still behind the central safe rosette (Finkel).
+    const int opp_behind_safe = (r.safe_mask != 0)
+        ? (static_cast<int>(s.reserve[opp]) + std::popcount(opp_b & r.before_safe_mask))
+        : 0;
 
-    // Safe waiting-move counters (reserve + steps 1..3) prevent zugzwang off square 8.
+    // Safe waiting-move counters (reserve + steps 1..3) prevent zugzwang.
     const int waiting_moves = static_cast<int>(s.reserve[me])
-        + std::popcount(static_cast<unsigned>(my_b & r.start_lane_mask));
+        + std::popcount(my_b & r.start_lane_mask);
 
     // Walk set bits on my board.
-    std::uint16_t bits = my_b;
+    std::uint32_t bits = my_b;
     while (bits != 0) {
-        const int step = std::countr_zero(static_cast<unsigned>(bits));
-        bits &= static_cast<std::uint16_t>(bits - 1);
-        const auto bit = static_cast<std::uint16_t>(1u << step);
+        const int step = std::countr_zero(bits);
+        bits &= (bits - 1);
+        const std::uint32_t bit = 1u << step;
 
         const double sq_val = square_base_value(step, r);
         score += sq_val;
@@ -263,6 +304,9 @@ double side_raw_score(const FastState &s, int me, const FastRules &r) noexcept
             if (static_cast<int>(s.finished[me]) >= r.pieces - 2)
                 score -= 2.5;
         }
+    } else if (r.is_masters) {
+        if ((my_b & (1u << 4)) != 0 && waiting_moves > 0)
+            score -= 1.8;
     }
 
     // Empty-rosette staging potential: probability of landing on an empty rosette next roll.
@@ -270,7 +314,7 @@ double side_raw_score(const FastState &s, int me, const FastRules &r) noexcept
     for (int ros : r.rosettes) {
         if (ros < 1 || ros > r.route_len)
             continue;
-        const auto rbit = static_cast<std::uint16_t>(1u << ros);
+        const std::uint32_t rbit = 1u << ros;
         if ((my_b & rbit) != 0)
             continue;
         if ((rbit & r.safe_mask) != 0 && (opp_b & rbit) != 0)
@@ -281,27 +325,27 @@ double side_raw_score(const FastState &s, int me, const FastRules &r) noexcept
             const int orig = ros - d;
             if (orig == 0) {
                 if (s.reserve[me] > 0)
-                    hit_p += kRollProb[static_cast<std::size_t>(d)];
-            } else if (orig >= 1 && (my_b & static_cast<std::uint16_t>(1u << orig)) != 0) {
-                hit_p += kRollProb[static_cast<std::size_t>(d)];
+                    hit_p += r.roll_prob[static_cast<std::size_t>(d)];
+            } else if (orig >= 1 && (my_b & (1u << orig)) != 0) {
+                hit_p += r.roll_prob[static_cast<std::size_t>(d)];
             }
         }
         if (hit_p > 0.0) {
-            double weight = 5.0;
+            double weight = r.is_masters ? 6.2 : 5.0;
             if ((rbit & r.safe_mask) != 0)
                 weight = opp_behind_safe > 0 ? 11.5 : 4.5;
             else if (ros == r.route_len)
-                weight = 5.5;
+                weight = r.is_masters ? 7.0 : 5.5;
             score += hit_p * weight * rosette_turn_scale;
         }
     }
 
     // Offensive initiative when it is our turn and we threaten vulnerable opponent pieces.
     if (my_turn) {
-        std::uint16_t opp_shared = static_cast<std::uint16_t>(opp_b & r.shared_mask & ~r.safe_mask);
+        std::uint32_t opp_shared = opp_b & r.shared_mask & ~r.safe_mask;
         while (opp_shared != 0) {
-            const int step = std::countr_zero(static_cast<unsigned>(opp_shared));
-            opp_shared &= static_cast<std::uint16_t>(opp_shared - 1);
+            const int step = std::countr_zero(opp_shared);
+            opp_shared &= (opp_shared - 1);
             const double threat = single_roll_capture_prob_fast(my_b, step, r);
             if (threat > 0.0)
                 score += threat * (square_base_value(step, r) + 4.5) * 0.28;
@@ -340,9 +384,9 @@ int generate_ordered_moves(const FastState &s, int roll, const FastRules &r,
 {
     const int me = s.active;
     const int opp = me ^ 1;
-    const std::uint16_t my_b = s.board[me];
-    const std::uint16_t opp_b = s.board[opp];
-    const std::uint16_t blocked = static_cast<std::uint16_t>(my_b | (opp_b & r.safe_mask));
+    const std::uint32_t my_b = s.board[me];
+    const std::uint32_t opp_b = s.board[opp];
+    const std::uint32_t blocked = my_b | (opp_b & r.safe_mask);
     int count = 0;
 
     auto push_move = [&](int from, int to) {
@@ -350,12 +394,15 @@ int generate_ordered_moves(const FastState &s, int roll, const FastRules &r,
         if (to == r.exit_step) {
             prio = (s.finished[me] + 1 >= r.pieces) ? 2000 : 260;
         } else {
-            const auto to_bit = static_cast<std::uint16_t>(1u << to);
-            const bool cap = (to_bit & r.shared_mask) != 0 && (opp_b & to_bit) != 0;
+            const std::uint32_t to_bit = 1u << to;
+            const int opp_to = r.opp_step_map[static_cast<std::size_t>(to)];
+            const bool cap = opp_to > 0 && (opp_b & (1u << opp_to)) != 0;
             if ((to_bit & r.safe_mask) != 0)
                 prio = 500;
+            else if (cap && (to_bit & r.rosette_mask) != 0)
+                prio = static_cast<std::int16_t>(460 + opp_to * 10);
             else if (cap)
-                prio = static_cast<std::int16_t>(320 + to * 10);
+                prio = static_cast<std::int16_t>(320 + opp_to * 10);
             else if ((to_bit & r.rosette_mask) != 0)
                 prio = 240;
             else if (from <= r.shared_last && to > r.shared_last)
@@ -372,20 +419,20 @@ int generate_ordered_moves(const FastState &s, int roll, const FastRules &r,
 
     if (s.reserve[me] > 0) {
         const int to = roll;
-        if (to <= r.route_len && (blocked & static_cast<std::uint16_t>(1u << to)) == 0)
+        if (to <= r.route_len && (blocked & (1u << to)) == 0)
             push_move(0, to);
     }
 
-    std::uint16_t bits = my_b;
+    std::uint32_t bits = my_b;
     while (bits != 0) {
-        const int from = std::countr_zero(static_cast<unsigned>(bits));
-        bits &= static_cast<std::uint16_t>(bits - 1);
+        const int from = std::countr_zero(bits);
+        bits &= (bits - 1);
         const int to = from + roll;
         if (to > r.exit_step)
             continue;
         if (to == r.exit_step) {
             push_move(from, to);
-        } else if ((blocked & static_cast<std::uint16_t>(1u << to)) == 0) {
+        } else if ((blocked & (1u << to)) == 0) {
             push_move(from, to);
         }
     }
@@ -412,7 +459,7 @@ inline FastState apply_fast_move(const FastState &s, int from, int to, const Fas
     if (from == 0)
         --next.reserve[me];
     else
-        next.board[me] &= static_cast<std::uint16_t>(~(1u << from));
+        next.board[me] &= ~(1u << from);
 
     if (to == r.exit_step) {
         ++next.finished[me];
@@ -420,9 +467,10 @@ inline FastState apply_fast_move(const FastState &s, int from, int to, const Fas
         return next;
     }
 
-    const auto to_bit = static_cast<std::uint16_t>(1u << to);
-    if ((to_bit & r.shared_mask) != 0 && (next.board[opp] & to_bit) != 0) {
-        next.board[opp] &= static_cast<std::uint16_t>(~to_bit);
+    const std::uint32_t to_bit = 1u << to;
+    const int opp_to = r.opp_step_map[static_cast<std::size_t>(to)];
+    if (opp_to > 0 && (next.board[opp] & (1u << opp_to)) != 0) {
+        next.board[opp] &= ~(1u << opp_to);
         ++next.reserve[opp];
     }
     next.board[me] |= to_bit;
@@ -487,10 +535,10 @@ public:
         const double orig_beta = beta;
         double sum = 0.0;
 
-        for (int i = 0; i < 5; ++i) {
-            const int roll = kRollOrder[static_cast<std::size_t>(i)];
-            const double p = kRollProb[static_cast<std::size_t>(roll)];
-            const double p_after = kProbAfter[static_cast<std::size_t>(i)];
+        for (int i = 0; i < m_rules.num_rolls; ++i) {
+            const int roll = m_rules.roll_order[static_cast<std::size_t>(i)];
+            const double p = m_rules.roll_prob[static_cast<std::size_t>(roll)];
+            const double p_after = m_rules.prob_after[static_cast<std::size_t>(i)];
 
             // Exact Star1 sub-window for this chance branch.
             const double a_i = std::max(-1.0, (alpha - sum - p_after) / p);
@@ -839,7 +887,7 @@ MoveExplanation explain_move(const Position &pos, Difficulty analysis_level,
         if (threat_roll > 0)
             os << " (your opponent could capture it on square " << best.from << " with a " << threat_roll << ")";
         os << ".";
-    } else if (best.to > rules.shared_last_step && best.from <= rules.shared_last_step) {
+    } else if (!best.finishes_piece && best.to > rules.shared_last_step && best.from <= rules.shared_last_step) {
         os << "Moving from square " << best.from << " to " << best.to
            << " carries your counter safely out of the shared row.";
     } else {

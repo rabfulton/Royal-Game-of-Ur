@@ -30,6 +30,14 @@ struct DiceRoll {
             + static_cast<int>(dice[2]) + static_cast<int>(dice[3]);
     }
 
+    constexpr int total(const Ruleset &rules) const noexcept
+    {
+        int sum = 0;
+        for (int i = 0; i < rules.dice_count && i < 4; ++i)
+            sum += static_cast<int>(dice[static_cast<std::size_t>(i)]);
+        return rules.roll_value(sum);
+    }
+
     constexpr std::uint8_t pattern() const noexcept
     {
         return static_cast<std::uint8_t>(
@@ -48,9 +56,10 @@ struct DiceRoll {
     }
 
     template <typename Engine>
-    static DiceRoll random(Engine &rng)
+    static DiceRoll random(Engine &rng, const Ruleset &rules = finkel_rules())
     {
-        std::uniform_int_distribution<unsigned> dist(0, 15);
+        const unsigned maxMask = (1u << rules.dice_count) - 1u;
+        std::uniform_int_distribution<unsigned> dist(0, maxMask);
         return from_pattern(static_cast<std::uint8_t>(dist(rng)));
     }
 
@@ -91,8 +100,8 @@ struct Position {
     Side active_side{Side::lower};
     std::array<int, 2> reserve{7, 7};
     std::array<int, 2> finished{0, 0};
-    // Bit s (1..14) is set when that side has a counter on 1-based step s.
-    std::array<std::uint16_t, 2> board{0, 0};
+    // Bit s (1..route_length) is set when that side has a counter on 1-based step s.
+    std::array<std::uint32_t, 2> board{0, 0};
     std::optional<DiceRoll> current_roll{};
     std::array<std::optional<DiceRoll>, 2> opening_rolls{};
     std::optional<Side> winner{};
@@ -100,24 +109,25 @@ struct Position {
 
     bool has_piece(Side side, int step) const noexcept
     {
-        if (step < 1 || step > 14)
+        if (step < 1 || step > 16)
             return false;
-        return (board[side_index(side)] & static_cast<std::uint16_t>(1u << step)) != 0;
+        return (board[side_index(side)] & (1u << step)) != 0;
     }
 
     void set_piece(Side side, int step, bool present) noexcept
     {
-        if (step < 1 || step > 14)
+        if (step < 1 || step > 16)
             return;
-        const auto mask = static_cast<std::uint16_t>(1u << step);
+        const std::uint32_t mask = 1u << step;
         if (present)
             board[side_index(side)] |= mask;
         else
-            board[side_index(side)] &= static_cast<std::uint16_t>(~mask);
+            board[side_index(side)] &= ~mask;
     }
 
     int on_board_count(Side side) const noexcept;
-    std::optional<Side> occupant_at(int column, int row) const noexcept;
+    std::optional<Side> occupant_at(int column, int row,
+                                    const Ruleset &rules = finkel_rules()) const noexcept;
     std::uint64_t state_hash() const noexcept;
 
     bool operator==(const Position &) const = default;
@@ -178,10 +188,12 @@ StepResult apply_move(const Position &pos, const Move &move,
 StepResult apply_move_from(const Position &pos, int from_step,
                            const Ruleset &rules = finkel_rules());
 
-// Map 1-based step (1..14) to board Square. Returns std::nullopt for 0 or 15.
-std::optional<Square> step_to_square(Side side, int step) noexcept;
+// Map 1-based step (1..route_length) to board Square. Returns std::nullopt for reserve or exit.
+std::optional<Square> step_to_square(Side side, int step,
+                                     const Ruleset &rules = finkel_rules()) noexcept;
 
 // Map board (column, row) to 1-based step for the given side, if on its route.
-std::optional<int> square_to_step(Side side, int column, int row) noexcept;
+std::optional<int> square_to_step(Side side, int column, int row,
+                                  const Ruleset &rules = finkel_rules()) noexcept;
 
 } // namespace ur

@@ -211,6 +211,111 @@ void test_headless_match_replays_and_json()
     }
 }
 
+void test_masters_ruleset_and_replay()
+{
+    const auto masters = ur::masters_rules();
+    check(masters.dice_count == 3 && masters.route_length == 16 && masters.exit_step() == 17,
+          "Masters dimensions are 3 dice, 16 squares, exit 17");
+    check(masters.zero_rolls_four && !masters.is_safe_rosette(8),
+          "Masters has 0->4 and no safe central rosette");
+
+    // 3-die roll totals: 0b000 -> 4; 0b001 -> 1; 0b011 -> 2; 0b111 -> 3.
+    check(ur::DiceRoll::from_pattern(0).total(masters) == 4, "Masters all-blank rolls 4");
+    check(ur::DiceRoll::from_pattern(1).total(masters) == 1, "Masters 1 pale tip rolls 1");
+    check(ur::DiceRoll::from_pattern(3).total(masters) == 2, "Masters 2 pale tips rolls 2");
+    check(ur::DiceRoll::from_pattern(7).total(masters) == 3, "Masters 3 pale tips rolls 3");
+
+    // Unsafe central rosette (step 8) can be captured and still grants an extra turn!
+    auto pos = ur::starting_position(ur::Side::lower, masters);
+    pos.reserve = {6, 6};
+    pos.set_piece(ur::Side::upper, 8, true);
+    pos.set_piece(ur::Side::lower, 6, true);
+    auto r2 = ur::apply_roll(pos, ur::DiceRoll::from_pattern(0b011), masters); // roll 2
+    auto cap8 = ur::apply_move_from(r2.next, 6, masters);
+    check(cap8.ok, "Masters allows capturing opponent on central rosette 8");
+    check(cap8.next.has_piece(ur::Side::lower, 8) && !cap8.next.has_piece(ur::Side::upper, 8),
+          "Lower occupies 8 and Upper was sent back to reserve");
+    check(cap8.next.reserve[ur::side_index(ur::Side::upper)] == 7, "Upper reserve restored to 7");
+    check(cap8.next.active_side == ur::Side::lower, "Capturing on rosette 8 grants bonus roll");
+
+    // Opposing end-loop capture: Upper on step 16 (6,0) is Lower's step 12 (6,0)!
+    // Lower rolls all-blank (=4) from step 8 -> lands on 12, captures Upper's step 16, gets bonus roll!
+    auto endPos = ur::starting_position(ur::Side::lower, masters);
+    endPos.reserve = {6, 6};
+    endPos.set_piece(ur::Side::upper, 16, true);
+    endPos.set_piece(ur::Side::lower, 8, true);
+    auto r4 = ur::apply_roll(endPos, ur::DiceRoll::from_pattern(0b000), masters); // all blank = 4
+    check(r4.ok && r4.next.phase == ur::Phase::AwaitingMove, "All-blank roll=4 enters AwaitingMove");
+    auto cap12 = ur::apply_move_from(r4.next, 8, masters);
+    check(cap12.ok && cap12.next.has_piece(ur::Side::lower, 12)
+              && !cap12.next.has_piece(ur::Side::upper, 16),
+          "Lower step 12 captures Upper step 16 on shared end-loop rosette (6,0)");
+    check(cap12.next.reserve[ur::side_index(ur::Side::upper)] == 7, "Captured end-loop piece returns to reserve");
+    check(cap12.next.active_side == ur::Side::lower, "Rosette 12 grants bonus roll");
+
+    // Exact exit at step 17: piece on 16 bears off on roll 1, overshoots on roll 2.
+    auto exitPos = ur::starting_position(ur::Side::lower, masters);
+    exitPos.reserve = {0, 0};
+    exitPos.finished = {6, 6};
+    exitPos.set_piece(ur::Side::upper, 16, true);
+    exitPos.set_piece(ur::Side::lower, 16, true);
+    auto rOvershoot = ur::apply_roll(exitPos, ur::DiceRoll::from_pattern(0b011), masters); // roll 2
+    check(rOvershoot.ok && rOvershoot.next.phase == ur::Phase::AwaitingRoll
+              && rOvershoot.next.active_side == ur::Side::upper,
+          "Masters overshoot from step 16 on roll 2 passes turn");
+    auto rWin = ur::apply_roll(rOvershoot.next, ur::DiceRoll::from_pattern(0b001), masters); // roll 1
+    auto win = ur::apply_move_from(rWin.next, 16, masters);
+    check(win.ok && win.next.phase == ur::Phase::Finished && win.next.winner == ur::Side::upper,
+          "Exact exit from step 16 wins Masters match");
+
+    // 25 full headless Masters games + JSON roundtrip + replay verification.
+    std::mt19937_64 rng(99887766);
+    for (int game = 0; game < 25; ++game) {
+        ur::MatchRecord rec;
+        rec.ruleset = "masters";
+        rec.mode = "two_players";
+        rec.first_roller = (game % 2 == 0) ? ur::Side::lower : ur::Side::upper;
+
+        auto p = ur::initial_position(rec.first_roller, masters);
+        int safety = 0;
+        while (p.phase != ur::Phase::Finished && safety < 10000) {
+            ++safety;
+            if (p.phase == ur::Phase::OpeningRollOff || p.phase == ur::Phase::AwaitingRoll) {
+                const auto roll = ur::DiceRoll::random(rng, masters);
+                rec.actions.push_back(ur::RecordedAction::make_roll(roll));
+                auto res = ur::apply_roll(p, roll, masters);
+                check(res.ok, "Masters random roll ok");
+                p = res.next;
+            } else if (p.phase == ur::Phase::AwaitingMove) {
+                const auto moves = ur::legal_moves(p, masters);
+                check(!moves.empty(), "Masters AwaitingMove has legal moves");
+                std::uniform_int_distribution<std::size_t> pick(0, moves.size() - 1);
+                const auto chosen = moves[pick(rng)];
+                rec.actions.push_back(ur::RecordedAction::make_move(chosen.from, chosen.to));
+                auto res = ur::apply_move(p, chosen, masters);
+                check(res.ok, "Masters random move ok");
+                p = res.next;
+            }
+            for (auto s : {ur::Side::upper, ur::Side::lower}) {
+                const int total = p.reserve[ur::side_index(s)] + p.on_board_count(s)
+                    + p.finished[ur::side_index(s)];
+                check(total == 7, "Masters piece conservation invariant");
+            }
+        }
+        check(p.phase == ur::Phase::Finished && p.winner.has_value(),
+              "Masters random match reached victory");
+
+        const std::string json = ur::serialize_match_json(rec);
+        auto parsed = ur::deserialize_match_json(json);
+        check(parsed.has_value() && *parsed == rec, "Masters JSON roundtrip exact");
+        if (parsed) {
+            auto replayed = ur::replay_match(*parsed, masters);
+            check(replayed.ok && replayed.final_position == p,
+                  "Masters replay matches live final position exactly");
+        }
+    }
+}
+
 } // namespace
 
 int main()
@@ -222,6 +327,7 @@ int main()
     test_capture_and_central_rosette_protection();
     test_exact_exit_and_victory();
     test_headless_match_replays_and_json();
+    test_masters_ruleset_and_replay();
 
     if (failures > 0) {
         std::cerr << failures << " test(s) failed\n";

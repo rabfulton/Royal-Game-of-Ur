@@ -61,11 +61,13 @@ public:
 
     std::array<Item, 14> &items() { return m_items; }
     const std::array<Item, 14> &items() const { return m_items; }
+    void setExitStep(int exitStep) { m_exitStep = exitStep; }
     void notifyAllChanged();
     void setPose(int id, const ur::presentation::CounterPose &pose);
 
 private:
     std::array<Item, 14> m_items{};
+    int m_exitStep{15};
 };
 
 class MatchController : public QObject
@@ -85,6 +87,10 @@ class MatchController : public QObject
     Q_PROPERTY(bool inTitleScreen READ inTitleScreen NOTIFY stateChanged)
     Q_PROPERTY(bool hasSavedMatch READ hasSavedMatch NOTIFY savedMatchChanged)
     Q_PROPERTY(bool vsComputer READ vsComputer NOTIFY stateChanged)
+    Q_PROPERTY(int ruleset READ ruleset WRITE setRuleset NOTIFY settingsChanged)
+    Q_PROPERTY(bool mastersRules READ mastersRules NOTIFY settingsChanged)
+    Q_PROPERTY(int diceCount READ diceCount NOTIFY settingsChanged)
+    Q_PROPERTY(QString rulesetName READ rulesetName NOTIFY settingsChanged)
     Q_PROPERTY(int difficulty READ difficulty WRITE setDifficulty NOTIFY settingsChanged)
     Q_PROPERTY(int diceCameraMode READ diceCameraMode WRITE setDiceCameraMode NOTIFY settingsChanged)
     Q_PROPERTY(int environmentSetting READ environmentSetting WRITE setEnvironmentSetting NOTIFY settingsChanged)
@@ -138,6 +144,12 @@ class MatchController : public QObject
     Q_PROPERTY(int rosettePulseSide READ rosettePulseSide NOTIFY rosettePulseChanged)
 
 public:
+    enum RulesetId {
+        RulesFinkel = 0,
+        RulesMasters = 1,
+    };
+    Q_ENUM(RulesetId)
+
     enum DiceCameraMode {
         DiceCamEveryRoll = 0,
         DiceCamFirstRoll = 1,
@@ -169,6 +181,10 @@ public:
     bool inTitleScreen() const { return m_inTitleScreen; }
     bool hasSavedMatch() const { return m_hasSavedMatch; }
     bool vsComputer() const { return m_vsComputer; }
+    int ruleset() const { return m_rules.id == "masters" ? RulesMasters : RulesFinkel; }
+    bool mastersRules() const { return m_rules.id == "masters"; }
+    int diceCount() const { return m_rules.dice_count; }
+    QString rulesetName() const { return mastersRules() ? QStringLiteral("Masters") : QStringLiteral("Finkel"); }
     int difficulty() const { return static_cast<int>(m_difficulty); }
     int diceCameraMode() const { return m_diceCameraMode; }
     int environmentSetting() const { return m_environmentSetting; }
@@ -183,6 +199,7 @@ public:
     bool flipBoardTwoPlayer() const { return m_flipBoardTwoPlayer; }
     bool showRouteHints() const { return m_showRouteHints; }
 
+    void setRuleset(int rulesetId);
     void setDifficulty(int d);
     void setDiceCameraMode(int mode);
     void setEnvironmentSetting(int env);
@@ -208,7 +225,7 @@ public:
     float cinematicCamFov() const { return m_cinematicCamFov; }
     bool diceSettled() const { return !m_isRolling || m_diceAnimProgress >= 0.72f; }
 
-    int lastRollTotal() const { return m_lastRoll ? m_lastRoll->total() : -1; }
+    int lastRollTotal() const { return m_lastRoll ? m_lastRoll->total(m_rules) : -1; }
     QVariantList lastRollDice() const;
     bool hasCurrentRoll() const { return m_lastRoll.has_value(); }
 

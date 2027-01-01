@@ -398,7 +398,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 5
                     Repeater {
-                        model: 4
+                        model: hudRoot.match.diceCount
                         delegate: Canvas {
                             id: pipCanvas
                             required property int index
