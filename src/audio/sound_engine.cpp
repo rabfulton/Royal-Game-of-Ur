@@ -422,24 +422,25 @@ void SoundEngine::playRosette(float worldX)
         {882.0f, 0.269f, 0.106f, 1.95f, 0.36f,  42.0f}, // A5
     }};
 
+    constexpr float kRosetteLevel = 0.55f;
     std::uniform_real_distribution<float> uTune(0.999f, 1.001f);
     std::uniform_real_distribution<float> uTime(-0.002f, 0.002f);
     for (const auto &s : kFlourish) {
         const float f = s.hz * uTune(m_rng);
         const float d = s.delaySec + uTime(m_rng);
-        spawnPluck(f, d, s.gain, s.decaySec, s.brightness, worldX + s.panOffset);
+        spawnPluck(f, d, s.gain * kRosetteLevel, s.decaySec, s.brightness, worldX + s.panOffset);
     }
     // Faint sympathetic strings ring across the soundboard.
-    spawnPluck(587.0f, 0.158f, 0.035f, 1.90f, 0.24f, -worldX * 0.5f + 30.0f);
-    spawnPluck(886.0f, 0.302f, 0.035f, 2.30f, 0.20f, -worldX * 0.5f - 30.0f);
+    spawnPluck(587.0f, 0.158f, 0.035f * kRosetteLevel, 1.90f, 0.24f, -worldX * 0.5f + 30.0f);
+    spawnPluck(886.0f, 0.302f, 0.035f * kRosetteLevel, 2.30f, 0.20f, -worldX * 0.5f - 30.0f);
 
     // The low D resonates with the initial knock.
     ModalVoice body;
     computePan(worldX * 0.65f, body.pan_l, body.pan_r);
     body.mode_count = 3;
-    configureMode(body.modes[0], 147.0f, 1.23f, 0.095f);
-    configureMode(body.modes[1], 296.0f, 0.95f, 0.038f);
-    configureMode(body.modes[2], 441.0f, 0.30f, 0.024f);
+    configureMode(body.modes[0], 147.0f, 1.23f, 0.095f * kRosetteLevel);
+    configureMode(body.modes[1], 296.0f, 0.95f, 0.038f * kRosetteLevel);
+    configureMode(body.modes[2], 441.0f, 0.30f, 0.024f * kRosetteLevel);
     body.remaining_samples = static_cast<int>(1.25f * kSampleRate);
     spawnVoice(body);
 
