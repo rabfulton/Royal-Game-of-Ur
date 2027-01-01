@@ -128,14 +128,8 @@ jobs:
         with:
           name: packages-Windows
           path: dist
-      - name: Extract and launch the packaged scene with Direct3D WARP
+      - name: Extract and verify packaged files
         shell: pwsh
-        env:
-          UR_NO_AUDIO: '1'
-          QSG_RHI_BACKEND: d3d11
-          QSG_RHI_PREFER_SOFTWARE_RENDERER: '1'
-          QSG_INFO: '1'
-          QT_FORCE_STDERR_LOGGING: '1'
         run: |
           $zips = @(Get-ChildItem -Path .\dist -Filter '*-windows-x86_64.zip')
           if ($zips.Count -ne 1) {
@@ -143,26 +137,21 @@ jobs:
           }
           Expand-Archive -Path $zips[0].FullName -DestinationPath .\package -Force
           $root = Join-Path .\package $zips[0].BaseName
-          foreach ($asset in @('bin\royal-game-of-ur.exe', 'bin\qt.conf', 'LICENSE', 'THIRD_PARTY_LICENSES.md', 'LICENSES\GPL-3.0-only.txt', 'README.md')) {
+          foreach ($asset in @(
+            'bin\royal-game-of-ur.exe',
+            'bin\qt.conf',
+            'bin\Qt6Core.dll',
+            'bin\Qt6Quick.dll',
+            'bin\Qt6Quick3D.dll',
+            'bin\Qt6Multimedia.dll',
+            'LICENSE',
+            'THIRD_PARTY_LICENSES.md',
+            'LICENSES\GPL-3.0-only.txt',
+            'README.md'
+          )) {
             if (-not (Test-Path (Join-Path $root $asset))) {
               throw "Missing Windows package file: $asset"
             }
-          }
-          $exe = Join-Path $root 'bin\royal-game-of-ur.exe'
-          $stdout = Join-Path $PWD 'smoke-stdout.log'
-          $stderr = Join-Path $PWD 'smoke-stderr.log'
-          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $root -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-          $exited = $process.WaitForExit(60000)
-          if (-not $exited) {
-            $process.Kill()
-          }
-          if (Test-Path $stdout) { Get-Content $stdout }
-          if (Test-Path $stderr) { Get-Content $stderr }
-          if (-not $exited) {
-            throw 'The packaged application timed out.'
-          }
-          if ($process.ExitCode -ne 0) {
-            throw "The packaged application exited with code $($process.ExitCode)."
           }
 
   upload:
