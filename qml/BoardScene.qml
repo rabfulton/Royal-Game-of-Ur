@@ -961,10 +961,14 @@ Item {
             function onUserCameraPosChanged() { dragHandler.requestPick() }
             function onUserCameraTargetChanged() { dragHandler.requestPick() }
         }
-        onCanceled: dragging = false
+        onCanceled: {
+            dragging = false
+            suppressNextRelease = false
+        }
 
         property bool dragging: false
         property bool movedDuringPress: false
+        property bool suppressNextRelease: false
         property real pressX: 0
         property real pressY: 0
         property real lastX: 0
@@ -979,6 +983,7 @@ Item {
             lastX = mouse.x
             lastY = mouse.y
             movedDuringPress = false
+            suppressNextRelease = false
             if (mouse.button === Qt.RightButton || sceneRoot.cameraPreset === "inspect") {
                 // Grab the current orientation even halfway through a previous glide.
                 yaw.target = yaw.value
@@ -1016,9 +1021,35 @@ Item {
             }
         }
 
+        onDoubleClicked: function(mouse) {
+            if (mouse.button !== Qt.LeftButton || sceneRoot.match.inTitleScreen
+                || sceneRoot.match.isRolling || sceneRoot.match.moveAnimating)
+                return
+            const hit = view3d.pick(mouse.x, mouse.y)
+            if (!hit || !hit.objectHit)
+                return
+            const tag = hit.objectHit.objectName
+            let confirmed = false
+            if (tag.startsWith("counter:")) {
+                confirmed = sceneRoot.match.doubleClickCounterById(parseInt(tag.slice(8), 10))
+            } else if (tag.startsWith("square:")) {
+                const parts = tag.split(":")
+                confirmed = sceneRoot.match.doubleClickSquare(parseInt(parts[1], 10), parseInt(parts[2], 10))
+            }
+            if (confirmed) {
+                dragging = false
+                suppressNextRelease = true
+            }
+        }
+
         onReleased: function(mouse) {
             const glide = dragging && movedDuringPress && Date.now() - lastSample < 80
             dragging = false
+            if (suppressNextRelease) {
+                suppressNextRelease = false
+                requestPick()
+                return
+            }
             if (glide && sceneRoot.animateCamera) {
                 yaw.coast(Math.max(-240, Math.min(240, yawSpeed)), -Infinity, Infinity)
                 pitch.coast(Math.max(-150, Math.min(150, pitchSpeed)), -22, 86)

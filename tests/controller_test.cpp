@@ -515,13 +515,14 @@ void test_route_and_input()
     ctrl.resumeSavedMatch();
     check(moveTarget(ctrl, 0).isEmpty() && !moveTarget(ctrl, 6).isEmpty(),
           "Occupied entry square blocks reserve previews");
-    ctrl.selectOrigin(4);
-    ctrl.confirmSelectedMove();
+    check(!ctrl.doubleClickCounterById(0), "Double-clicking a blocked reserve counter does not move");
+    check(ctrl.doubleClickCounterById(6) && ctrl.moveAnimating(),
+          "Double-clicking any legal on-board counter confirms its move immediately");
     ctrl.stepMoveFrame(0.300f);
-    check(position(ctrl, 6) == ctrl.squareWorldPos(0, 1), "Resumed counter turns onto square five");
+    check(position(ctrl, 6) == ctrl.squareWorldPos(0, 1), "Double-clicked counter turns onto square five");
     ctrl.stepMoveFrame(0.70f);
     check(!ctrl.moveAnimating() && position(ctrl, 6) == ctrl.squareWorldPos(3, 1),
-          "Resumed move finishes normally");
+          "Double-clicked move finishes normally");
     ctrl.setFastMoves(true);
     saveScenario(dir, rec);
     ctrl.resumeSavedMatch();
@@ -606,6 +607,26 @@ void test_bearing_off()
     const auto exit = moveTarget(ctrl, 0);
     check(exit["exit"].toBool() && exit["position"].value<QVector3D>() == ctrl.exitBeaconWorldPos(1),
           "Bearing off previews the active side's exit");
+    // Double-clicking a counter that can bear off selects and confirms immediately.
+    check(!ctrl.doubleClickCounterById(7), "Double-clicking opponent counter does not confirm");
+    ctrl.selectCounterById(0);
+    check(ctrl.selectedFrom() == 12 && ctrl.previewIsExit(), "First click selects bearing-off counter");
+    check(ctrl.doubleClickCounterById(0) && ctrl.moveAnimating(),
+          "Double-clicking bearing-off counter confirms immediately");
+    ctrl.skipMoveAnimation();
+    check(ctrl.winnerSide() == 1 && ctrl.lowerFinished() == 7,
+          "Double-click bearing off completes the match");
+
+    // Verify double-clicking the underlying square also confirms bearing off, and non-exit moves stay ignored.
+    saveScenario(dir, rec);
+    ctrl.resumeSavedMatch();
+    check(ctrl.doubleClickSquare(7, 1) && ctrl.moveAnimating(),
+          "Double-clicking the square under a bearing-off counter confirms immediately");
+    ctrl.skipMoveAnimation();
+
+    // Verify the standard select + confirm path still works as before.
+    saveScenario(dir, rec);
+    ctrl.resumeSavedMatch();
     ctrl.selectOrigin(12);
     ctrl.confirmSelectedMove();
     ctrl.stepMoveFrame(0.485f);

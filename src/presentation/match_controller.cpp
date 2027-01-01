@@ -945,6 +945,34 @@ void MatchController::selectCounterById(int pieceId)
     previewOrigin(item.step, pieceId);
 }
 
+bool MatchController::doubleClickCounterById(int pieceId)
+{
+    if (!canSelect() || pieceId < 0 || pieceId >= 14)
+        return false;
+    const auto &item = m_counters.items()[static_cast<std::size_t>(pieceId)];
+    if (item.side != m_pos.active_side)
+        return false;
+    for (const auto &m : ur::legal_moves(m_pos, m_rules)) {
+        if (m.from == item.step) {
+            m_selectedPieceId = pieceId;
+            commitMove(m);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MatchController::doubleClickSquare(int column, int row)
+{
+    if (!canSelect())
+        return false;
+    const auto stepOpt = ur::square_to_step(m_pos.active_side, column, row, m_rules);
+    if (!stepOpt)
+        return false;
+    const int pieceId = findCounter(m_pos.active_side, *stepOpt);
+    return pieceId >= 0 && doubleClickCounterById(pieceId);
+}
+
 int MatchController::findCounter(ur::Side side, int step) const
 {
     for (const auto &item : m_counters.items()) {
@@ -1035,7 +1063,9 @@ void MatchController::previewOrigin(int fromStep, int pieceId)
         }
     }
     m_previewPath = path;
-    m_feedbackMessage = m_previewLabel + QStringLiteral(" — click destination or press Space to confirm.");
+    m_feedbackMessage = (toStep == m_rules.exit_step())
+        ? m_previewLabel + QStringLiteral(" — double-click counter, click exit, or press Space to confirm.")
+        : m_previewLabel + QStringLiteral(" — double-click counter, click destination, or press Space to confirm.");
 
     refreshCounterSelectability();
     emit selectionChanged();

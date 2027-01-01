@@ -263,6 +263,8 @@ public:
     Q_INVOKABLE void rollDice();
     Q_INVOKABLE void skipDiceAnimation();
     Q_INVOKABLE void selectCounterById(int pieceId);
+    Q_INVOKABLE bool doubleClickCounterById(int pieceId);
+    Q_INVOKABLE bool doubleClickSquare(int column, int row);
     Q_INVOKABLE void selectOrigin(int fromStep);
     Q_INVOKABLE void clickSquare(int column, int row);
     Q_INVOKABLE void clickExitBeacon(int sideIdx);
