@@ -1,4 +1,5 @@
 #include "ai.h"
+#include "model.h"
 
 #include <algorithm>
 #include <array>
@@ -78,6 +79,7 @@ struct FastRules {
     int safe_rosette{8};
     bool extra_roll{true};
     bool is_masters{false};
+    bool use_model{false};
     std::array<int, 4> rosettes{4, 8, 14, 0};
     std::array<int, 17> opp_step_map{};
     std::uint32_t shared_mask{0};
@@ -86,10 +88,7 @@ struct FastRules {
     std::uint32_t before_safe_mask{0};
     std::uint32_t start_lane_mask{0};
 
-    int num_rolls{5};
     std::array<double, 5> roll_prob{};
-    std::array<int, 5> roll_order{};
-    std::array<double, 5> prob_after{};
 
     explicit FastRules(const Ruleset &r) noexcept
         : pieces(r.pieces_per_player)
@@ -120,16 +119,6 @@ struct FastRules {
         }
         for (int s = 1; s < shared_first - 1; ++s)
             start_lane_mask |= (1u << s);
-
-        if (r.dice_count == 3 && r.zero_rolls_four) {
-            num_rolls = 4;
-            roll_order = {1, 2, 3, 4, 0};
-            prob_after = {5.0 / 8.0, 2.0 / 8.0, 1.0 / 8.0, 0.0, 0.0};
-        } else {
-            num_rolls = 5;
-            roll_order = {2, 1, 3, 4, 0};
-            prob_after = {10.0 / 16.0, 6.0 / 16.0, 2.0 / 16.0, 1.0 / 16.0, 0.0};
-        }
     }
 };
 
@@ -361,93 +350,43 @@ inline double eval_raw_diff(const FastState &s, int root, const FastRules &r) no
     return side_raw_score(s, root, r) - side_raw_score(s, root ^ 1, r);
 }
 
-// Bounded win-probability-like evaluation in (-kEvalCap, +kEvalCap).
-// Concavity of tanh naturally encourages safe racing when ahead and variance/captures when behind.
+bool in_endgame(const FastState &s, const FastRules &r) noexcept
+{
+    return r.use_model && 2 * r.pieces - s.finished[0] - s.finished[1] <= model::endgame_limit;
+}
+
+// A model value is for the player about to roll, including a retained turn
+// after a rosette. The search uses [-1, 1] from the root player's perspective.
 inline double eval_bounded(const FastState &s, int root, const FastRules &r) noexcept
 {
     if (s.finished[root] >= r.pieces)
         return 1.0;
     if (s.finished[root ^ 1] >= r.pieces)
         return -1.0;
+    if (r.use_model) {
+        auto player = [&](int side) {
+            return model::Player{s.board[side], s.reserve[side], r.pieces - s.finished[side]};
+        };
+        const auto us = player(s.active);
+        const auto them = player(s.active ^ 1);
+        const double p = in_endgame(s, r) ? model::endgame(us, them, r.is_masters)
+                                          : model::predict(us, them, r.is_masters);
+        return (s.active == root ? 1.0 : -1.0) * (2.0 * p - 1.0);
+    }
     return kEvalCap * std::tanh(eval_raw_diff(s, root, r) / kEvalScale);
 }
 
-struct FastMove {
-    std::uint8_t from; // 0 = reserve, 1..14 = step
-    std::uint8_t to;   // 1..14 = step, 15 = exit
-    std::int16_t order;
-};
-
-// Generate and order all legal moves for `s.active` given `roll` (1..4) without heap allocation.
-int generate_ordered_moves(const FastState &s, int roll, const FastRules &r,
-                           std::array<FastMove, 8> &out) noexcept
+// Origin bit zero represents entering from reserve. Align destinations with
+// origins and remove overshoots, friendly counters and the protected flower.
+std::uint32_t legal_origins(const FastState &s, int roll, const FastRules &r) noexcept
 {
-    const int me = s.active;
-    const int opp = me ^ 1;
-    const std::uint32_t my_b = s.board[me];
-    const std::uint32_t opp_b = s.board[opp];
-    const std::uint32_t blocked = my_b | (opp_b & r.safe_mask);
-    int count = 0;
-
-    auto push_move = [&](int from, int to) {
-        std::int16_t prio = static_cast<std::int16_t>(to);
-        if (to == r.exit_step) {
-            prio = (s.finished[me] + 1 >= r.pieces) ? 2000 : 260;
-        } else {
-            const std::uint32_t to_bit = 1u << to;
-            const int opp_to = r.opp_step_map[static_cast<std::size_t>(to)];
-            const bool cap = opp_to > 0 && (opp_b & (1u << opp_to)) != 0;
-            if ((to_bit & r.safe_mask) != 0)
-                prio = 500;
-            else if (cap && (to_bit & r.rosette_mask) != 0)
-                prio = static_cast<std::int16_t>(460 + opp_to * 10);
-            else if (cap)
-                prio = static_cast<std::int16_t>(320 + opp_to * 10);
-            else if ((to_bit & r.rosette_mask) != 0)
-                prio = 240;
-            else if (from <= r.shared_last && to > r.shared_last)
-                prio = 210;
-            else if (from >= r.shared_first && from <= r.shared_last && from != r.safe_rosette)
-                prio = static_cast<std::int16_t>(120 + to);
-        }
-        out[static_cast<std::size_t>(count++)] = {
-            static_cast<std::uint8_t>(from),
-            static_cast<std::uint8_t>(to),
-            prio,
-        };
-    };
-
-    if (s.reserve[me] > 0) {
-        const int to = roll;
-        if (to <= r.route_len && (blocked & (1u << to)) == 0)
-            push_move(0, to);
-    }
-
-    std::uint32_t bits = my_b;
-    while (bits != 0) {
-        const int from = std::countr_zero(bits);
-        bits &= (bits - 1);
-        const int to = from + roll;
-        if (to > r.exit_step)
-            continue;
-        if (to == r.exit_step) {
-            push_move(from, to);
-        } else if ((blocked & (1u << to)) == 0) {
-            push_move(from, to);
-        }
-    }
-
-    // Insertion sort (at most 7 moves).
-    for (int i = 1; i < count; ++i) {
-        const FastMove key = out[static_cast<std::size_t>(i)];
-        int j = i - 1;
-        while (j >= 0 && out[static_cast<std::size_t>(j)].order < key.order) {
-            out[static_cast<std::size_t>(j + 1)] = out[static_cast<std::size_t>(j)];
-            --j;
-        }
-        out[static_cast<std::size_t>(j + 1)] = key;
-    }
-    return count;
+    if (!roll)
+        return 0;
+    const auto mine = s.board[s.active];
+    const auto blocked = mine | (s.board[s.active ^ 1] & r.safe_mask);
+    const auto origins = mine | (s.reserve[s.active] > 0 ? 1u : 0u);
+    const auto within_track = (1u << (r.exit_step - roll + 1)) - 1;
+    return origins & within_track & ~(blocked >> roll);
 }
 
 inline FastState apply_fast_move(const FastState &s, int from, int to, const FastRules &r) noexcept
@@ -480,10 +419,8 @@ inline FastState apply_fast_move(const FastState &s, int from, int to, const Fas
 }
 
 struct TTEntry {
-    std::uint64_t key{0}; // 45-bit exact state key + 1 bit valid (bit 63)
-    float lower{-1.0f};
-    float upper{1.0f};
-    std::uint8_t depth{0};
+    std::uint64_t key{0};
+    double value{0.0};
 };
 
 class FastExpectiminimax {
@@ -501,143 +438,72 @@ public:
     std::uint64_t nodes() const noexcept { return m_nodes; }
     bool timed_out() const noexcept { return m_timed_out; }
 
-    // Exact Star1 Alpha-Beta Expectiminimax over chance nodes with values strictly in [-1, +1].
-    double search_chance(const FastState &s, int depth, double alpha, double beta) noexcept
+    double search_chance(const FastState &s, int depth) noexcept
     {
         ++m_nodes;
-        if ((m_nodes & 4095u) == 0 && std::chrono::steady_clock::now() >= m_deadline) {
-            m_timed_out = true;
-            return eval_bounded(s, m_root, m_rules);
+        if (m_nodes >= m_next_check) {
+            m_next_check += 1024;
+            if (std::chrono::steady_clock::now() >= m_deadline) {
+                m_timed_out = true;
+                return 0.0;
+            }
         }
 
         if (s.finished[m_root] >= m_rules.pieces)
             return 1.0;
         if (s.finished[m_root ^ 1] >= m_rules.pieces)
             return -1.0;
-        if (depth <= 0)
+        if (in_endgame(s, m_rules))
             return eval_bounded(s, m_root, m_rules);
 
-        const std::uint64_t state_key = pack_key(s) | (1ull << 63);
+        // Repeated positions at different horizons have different values.
+        // Cache leaf predictions too, especially when two move orders commute.
+        const std::uint64_t state_key = pack_key(s) | (1ull << 63)
+            | (static_cast<std::uint64_t>(depth) << 48);
         const std::size_t slot = static_cast<std::size_t>(mix_hash(state_key)) & m_mask;
         TTEntry &entry = m_tt[slot];
-        if (entry.key == state_key && entry.depth >= depth) {
-            if (static_cast<double>(entry.lower) >= beta)
-                return static_cast<double>(entry.lower);
-            if (static_cast<double>(entry.upper) <= alpha)
-                return static_cast<double>(entry.upper);
-            if (entry.lower == entry.upper)
-                return static_cast<double>(entry.lower);
-            alpha = std::max(alpha, static_cast<double>(entry.lower));
-            beta = std::min(beta, static_cast<double>(entry.upper));
-        }
+        if (entry.key == state_key)
+            return entry.value;
 
-        const double orig_alpha = alpha;
-        const double orig_beta = beta;
-        double sum = 0.0;
-
-        for (int i = 0; i < m_rules.num_rolls; ++i) {
-            const int roll = m_rules.roll_order[static_cast<std::size_t>(i)];
-            const double p = m_rules.roll_prob[static_cast<std::size_t>(roll)];
-            const double p_after = m_rules.prob_after[static_cast<std::size_t>(i)];
-
-            // Exact Star1 sub-window for this chance branch.
-            const double a_i = std::max(-1.0, (alpha - sum - p_after) / p);
-            const double b_i = std::min(1.0, (beta - sum + p_after) / p);
-
-            double val = 0.0;
-            if (roll == 0) {
-                FastState passed = s;
-                passed.active ^= 1;
-                val = search_chance(passed, depth - 1, a_i, b_i);
-            } else {
-                val = search_decision(s, roll, depth, a_i, b_i);
-            }
-            if (m_timed_out)
-                return sum + p * val;
-
-            sum += p * val;
-
-            // Exact fail-high / fail-low Star1 cutoffs.
-            const double max_possible = sum + p_after;
-            const double min_possible = sum - p_after;
-            if (min_possible >= beta) {
-                store_tt(entry, state_key, depth, min_possible, 1.0);
-                return min_possible;
-            }
-            if (max_possible <= alpha) {
-                store_tt(entry, state_key, depth, -1.0, max_possible);
-                return max_possible;
-            }
-        }
-
-        // Exact value (or bound relative to original window).
-        const double lo = (sum > orig_alpha) ? sum : -1.0;
-        const double hi = (sum < orig_beta) ? sum : 1.0;
-        store_tt(entry, state_key, depth, lo, hi);
-        return sum;
-    }
-
-    double search_decision(const FastState &s, int roll, int depth, double alpha, double beta) noexcept
-    {
-        ++m_nodes;
-        std::array<FastMove, 8> moves;
-        const int count = generate_ordered_moves(s, roll, m_rules, moves);
-        if (count == 0) {
-            FastState passed = s;
-            passed.active ^= 1;
-            return search_chance(passed, depth - 1, alpha, beta);
-        }
-
-        const bool maximizing = (s.active == m_root);
-        if (maximizing) {
-            double best = -1.0;
-            for (int i = 0; i < count; ++i) {
-                const FastState next = apply_fast_move(s, moves[static_cast<std::size_t>(i)].from,
-                                                       moves[static_cast<std::size_t>(i)].to, m_rules);
-                const double val = search_chance(next, depth - 1, alpha, beta);
+        double value = 0.0;
+        if (depth == 0) {
+            value = eval_bounded(s, m_root, m_rules);
+        } else {
+            for (int roll = 0; roll <= 4; ++roll) {
+                const double p = m_rules.roll_prob[roll];
+                if (p == 0.0)
+                    continue;
+                value += p * search_decision(s, roll, depth);
                 if (m_timed_out)
-                    return best;
-                if (val > best)
-                    best = val;
-                if (best > alpha)
-                    alpha = best;
-                if (alpha >= beta)
-                    break;
+                    return 0.0;
             }
-            return best;
         }
-
-        double best = 1.0;
-        for (int i = 0; i < count; ++i) {
-            const FastState next = apply_fast_move(s, moves[static_cast<std::size_t>(i)].from,
-                                                   moves[static_cast<std::size_t>(i)].to, m_rules);
-            const double val = search_chance(next, depth - 1, alpha, beta);
-            if (m_timed_out)
-                return best;
-            if (val < best)
-                best = val;
-            if (best < beta)
-                beta = best;
-            if (alpha >= beta)
-                break;
-        }
-        return best;
+        entry = {state_key, value};
+        return value;
     }
 
 private:
-    static void store_tt(TTEntry &entry, std::uint64_t key, int depth, double lo, double hi) noexcept
+    double search_decision(const FastState &s, int roll, int depth) noexcept
     {
-        if (entry.key == key && entry.depth == depth) {
-            entry.lower = std::max(entry.lower, static_cast<float>(lo));
-            entry.upper = std::min(entry.upper, static_cast<float>(hi));
-            if (entry.lower > entry.upper)
-                entry.lower = entry.upper = static_cast<float>(0.5 * (lo + hi));
-        } else if (depth >= entry.depth || entry.key != key) {
-            entry.key = key;
-            entry.depth = static_cast<std::uint8_t>(depth);
-            entry.lower = static_cast<float>(lo);
-            entry.upper = static_cast<float>(hi);
+        ++m_nodes;
+        auto origins = legal_origins(s, roll, m_rules);
+        if (!origins) {
+            FastState passed = s;
+            passed.active ^= 1;
+            return search_chance(passed, depth - 1);
         }
+
+        const bool maximizing = s.active == m_root;
+        double best = maximizing ? -1.0 : 1.0;
+        for (; origins; origins &= origins - 1) {
+            const int from = std::countr_zero(origins);
+            const auto next = apply_fast_move(s, from, from + roll, m_rules);
+            const double value = search_chance(next, depth - 1);
+            if (m_timed_out)
+                return 0.0;
+            best = maximizing ? std::max(best, value) : std::min(best, value);
+        }
+        return best;
     }
 
     int m_root;
@@ -646,25 +512,20 @@ private:
     std::size_t m_mask;
     std::vector<TTEntry> m_tt;
     std::uint64_t m_nodes{0};
+    std::uint64_t m_next_check{1024};
     bool m_timed_out{false};
 };
 
-double novice_progress_value(const Position &pos, Side perspective,
-                             const Ruleset &rules) noexcept
+// Novice notices immediate rewards but overlooks threats and the value of
+// blocking a route. Cap the influence of a capture so it can miss one too.
+double novice_value(const Move &move, const Ruleset &rules) noexcept
 {
-    auto simple = [&](Side s) {
-        const std::size_t idx = side_index(s);
-        double v = static_cast<double>(pos.finished[idx]) * 40.0;
-        for (int step = 1; step <= rules.route_length; ++step) {
-            if (pos.has_piece(s, step)) {
-                v += static_cast<double>(step) * 2.4;
-                if (rules.is_rosette(step))
-                    v += 2.5;
-            }
-        }
-        return v;
-    };
-    return simple(perspective) - simple(opponent(perspective));
+    double score = move.lands_on_rosette ? 7.0 : 0.0;
+    if (move.captures)
+        score += 4.0 + 0.5 * rules.opponent_step(move.to);
+    if (move.finishes_piece)
+        score += 8.0;
+    return score;
 }
 
 std::string move_label(const Move &m)
@@ -693,9 +554,11 @@ double evaluate(const Position &pos, Side perspective, const Ruleset &rules) noe
     return eval_raw_diff(to_fast(pos), static_cast<int>(side_index(perspective)), fr);
 }
 
-MoveDecision choose_move(const Position &pos, const SearchConfig &config,
-                         const Ruleset &rules)
+namespace {
+
+MoveDecision rank_moves(const Position &pos, const SearchConfig &config, const Ruleset &rules)
 {
+    const auto start = std::chrono::steady_clock::now();
     MoveDecision decision;
     const auto moves = legal_moves(pos, rules);
     if (moves.empty())
@@ -704,36 +567,11 @@ MoveDecision choose_move(const Position &pos, const SearchConfig &config,
     const Side root = pos.active_side;
     const int root_idx = static_cast<int>(side_index(root));
 
-    if (config.difficulty == Difficulty::Novice) {
-        std::mt19937_64 rng(config.seed != 0 ? config.seed : std::random_device{}());
-        std::normal_distribution<double> jitter(0.0, 5.5);
-
-        decision.ranked_moves.reserve(moves.size());
-        for (const auto &m : moves) {
-            const auto after = apply_move(pos, m, rules).next;
-            double s = novice_progress_value(after, root, rules);
-            if (m.captures)
-                s += 3.5;
-            if (m.lands_on_rosette)
-                s += 4.0;
-            if (after.phase == Phase::Finished && after.winner == root)
-                s += 10000.0;
-            s += jitter(rng);
-            decision.ranked_moves.push_back(ScoredMove{m, s});
-        }
-        std::sort(decision.ranked_moves.begin(), decision.ranked_moves.end(),
-                  [](const ScoredMove &a, const ScoredMove &b) { return a.score > b.score; });
-        decision.best_move = decision.ranked_moves.front().move;
-        decision.depth_reached = 1;
-        decision.nodes_visited = moves.size();
-        return decision;
-    }
-
     int max_depth = 1;
     std::size_t tt_bits = 14;
     std::chrono::milliseconds budget = config.time_budget;
     switch (config.difficulty) {
-    case Difficulty::Novice: max_depth = 1; break;
+    case Difficulty::Novice: max_depth = 0; break;
     case Difficulty::Apprentice:
         max_depth = 1;
         tt_bits = 12;
@@ -741,17 +579,26 @@ MoveDecision choose_move(const Position &pos, const SearchConfig &config,
         break;
     case Difficulty::Scribe:
         max_depth = 2;
-        tt_bits = 15;
+        tt_bits = 12;
         budget = std::min(budget, std::chrono::milliseconds(140));
         break;
     case Difficulty::Master:
-        max_depth = 7;
+        max_depth = 5;
         tt_bits = 18; // 262,144 entries (4 MB), reused across all iterative deepening depths
         break;
     }
 
-    const FastRules fr(rules);
+    FastRules fr(rules);
     const FastState root_state = to_fast(pos);
+    fr.use_model = config.difficulty != Difficulty::Apprentice
+        && (rules == finkel_rules() || rules == masters_rules());
+    // Only index the tables for positions with consistent piece counts.
+    for (int i = 0; fr.use_model && i < 2; ++i) {
+        if (root_state.board[i] >> (rules.route_length + 1)
+            || (root_state.board[i] & 1u)
+            || std::popcount(root_state.board[i]) + root_state.reserve[i] + root_state.finished[i] != fr.pieces)
+            fr.use_model = false;
+    }
 
     // Order root moves heuristically first so iterative deepening always has a strong baseline.
     std::vector<ScoredMove> current_ranking;
@@ -768,13 +615,12 @@ MoveDecision choose_move(const Position &pos, const SearchConfig &config,
     decision.depth_reached = 1;
     decision.nodes_visited = moves.size();
 
-    if (moves.size() == 1)
+    if (moves.size() == 1 || max_depth == 0 || in_endgame(root_state, fr) || budget.count() <= 0)
         return decision;
 
-    const auto start = std::chrono::steady_clock::now();
     const auto deadline = start + budget;
 
-    // Allocate the transposition table ONCE and reuse it across all depths!
+    // Reuse the table across iterative deepening passes.
     FastExpectiminimax searcher(root_idx, fr, deadline, tt_bits);
 
     for (int d = 1; d <= max_depth; ++d) {
@@ -782,20 +628,13 @@ MoveDecision choose_move(const Position &pos, const SearchConfig &config,
         iteration.reserve(current_ranking.size());
 
         bool completed = true;
-        double alpha = -1.0;
-        for (std::size_t idx = 0; idx < current_ranking.size(); ++idx) {
-            const auto &entry = current_ranking[idx];
+        for (const auto &entry : current_ranking) {
             const FastState next = apply_fast_move(root_state, entry.move.from, entry.move.to, fr);
-            // Keep full window on the top 2 moves when explaining so runner-up score stays informative,
-            // otherwise use alpha-beta window for maximum pruning speed.
-            const double search_alpha = (idx < 2) ? -1.0 : (alpha - 1e-6);
-            const double val = searcher.search_chance(next, d, search_alpha, 1.0);
+            const double val = searcher.search_chance(next, d);
             if (searcher.timed_out()) {
                 completed = false;
                 break;
             }
-            if (val > alpha)
-                alpha = val;
             iteration.push_back(ScoredMove{entry.move, val * 100.0});
         }
 
@@ -815,14 +654,42 @@ MoveDecision choose_move(const Position &pos, const SearchConfig &config,
     return decision;
 }
 
+} // namespace
+
+MoveDecision choose_move(const Position &pos, const SearchConfig &config, const Ruleset &rules)
+{
+    auto result = rank_moves(pos, config, rules);
+    const bool novice = config.difficulty == Difficulty::Novice;
+    if (result.ranked_moves.size() < 2 || (!novice && config.difficulty != Difficulty::Scribe))
+        return result;
+
+    // Preserve the unmodified ranking for hints and analysis. Each two score
+    // units represent one percentage point of estimated winning probability.
+    std::mt19937_64 rng(config.seed != 0 ? config.seed : std::random_device{}());
+    std::normal_distribution<double> jitter(0.0, 5.5);
+    std::uniform_real_distribution<double> variety(0.0, rules.zero_rolls_four ? 2.0 : 3.0);
+    double best = -std::numeric_limits<double>::infinity();
+    for (const auto &entry : result.ranked_moves) {
+        // Novice plays by immediate rewards, excluding catastrophic blunders.
+        if (novice && result.ranked_moves.front().score - entry.score > 30.0)
+            break;
+        const double preference = novice ? novice_value(entry.move, rules) + jitter(rng)
+                                         : entry.score + variety(rng);
+        if (preference > best) {
+            best = preference;
+            result.best_move = entry.move;
+        }
+    }
+    return result;
+}
+
 MoveExplanation explain_move(const Position &pos, Difficulty analysis_level,
                              const Ruleset &rules)
 {
     MoveExplanation out;
     SearchConfig cfg;
     cfg.difficulty = analysis_level;
-    cfg.seed = 42;
-    const auto decision = choose_move(pos, cfg, rules);
+    const auto decision = rank_moves(pos, cfg, rules);
     out.ranked_moves = decision.ranked_moves;
 
     if (!decision.best_move) {

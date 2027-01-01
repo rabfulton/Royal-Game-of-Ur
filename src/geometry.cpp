@@ -15,6 +15,7 @@ void SetGeometry::setAsset(const QString &name)
     m_asset = name;
     if (name.isEmpty()) {
         clear();
+        update();
         emit assetChanged();
         return;
     }
@@ -52,6 +53,7 @@ void SetGeometry::setAsset(const QString &name)
     if (input.status() != QDataStream::Ok || vertexData().size() != bytes
         || indexData().size() != offset * 4 || !offset)
         qFatal("Incomplete mesh %s", qPrintable(name));
+    update();
     emit assetChanged();
 }
 

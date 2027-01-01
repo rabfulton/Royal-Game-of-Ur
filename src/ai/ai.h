@@ -20,7 +20,7 @@ enum class Difficulty : std::uint8_t {
 struct SearchConfig {
     Difficulty difficulty{Difficulty::Apprentice};
     std::chrono::milliseconds time_budget{220};
-    std::uint64_t seed{0}; // 0 uses a non-deterministic seed for Novice variety
+    std::uint64_t seed{0}; // 0 randomizes Novice and Scribe play
 };
 
 struct ScoredMove {
@@ -29,8 +29,8 @@ struct ScoredMove {
 };
 
 struct MoveDecision {
-    std::optional<Move> best_move{};
-    std::vector<ScoredMove> ranked_moves{};
+    std::optional<Move> best_move{}; // Selected move, including difficulty variation
+    std::vector<ScoredMove> ranked_moves{}; // Strongest first, before variation
     int depth_reached{0};
     std::uint64_t nodes_visited{0};
 };

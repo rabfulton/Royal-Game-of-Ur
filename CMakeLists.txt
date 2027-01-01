@@ -15,10 +15,21 @@ add_library(ur_core STATIC
 target_include_directories(ur_core PUBLIC src/core)
 target_compile_features(ur_core PUBLIC cxx_std_20)
 
+set(ai_data "${CMAKE_CURRENT_BINARY_DIR}/ur_ai_data.inc")
+add_custom_command(
+    OUTPUT "${ai_data}"
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/assets/ai"
+            "-DOUTPUT=${ai_data}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAI.cmake"
+    DEPENDS cmake/EmbedAI.cmake assets/ai/finkel.end assets/ai/finkel.net
+            assets/ai/masters.end assets/ai/masters.net
+    VERBATIM
+)
 add_library(ur_ai STATIC
     src/ai/ai.cpp
+    src/ai/model.cpp
+    "${ai_data}"
 )
-target_include_directories(ur_ai PUBLIC src/ai)
+target_include_directories(ur_ai PUBLIC src/ai PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(ur_ai PUBLIC ur_core)
 target_compile_features(ur_ai PUBLIC cxx_std_20)
 
@@ -39,6 +50,10 @@ if(BUILD_TESTING)
     add_executable(ai_test tests/ai_test.cpp)
     target_link_libraries(ai_test PRIVATE ur_ai)
     add_test(NAME ai COMMAND ai_test)
+
+    add_executable(endgame_test tests/endgame_test.cpp)
+    target_link_libraries(endgame_test PRIVATE ur_ai)
+    add_test(NAME endgame COMMAND endgame_test)
 
     find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

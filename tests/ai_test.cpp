@@ -1,6 +1,7 @@
 #include "ai.h"
 #include "rules.h"
 
+#include <cmath>
 #include <iostream>
 #include <random>
 
@@ -18,21 +19,15 @@ void check(bool cond, const char *msg)
 
 void test_tactical_puzzles()
 {
-    // Puzzle 1: Immediate winning bear-off from square 14 on a roll of 1.
+    // Puzzle 1: Secure a counter with an exact one.
     {
         auto pos = ur::starting_position(ur::Side::lower);
         pos.reserve = {0, 0};
-        pos.finished = {5, 6};
+        pos.finished = {5, 5};
         pos.set_piece(ur::Side::lower, 14, true);
+        pos.set_piece(ur::Side::lower, 2, true);
         pos.set_piece(ur::Side::upper, 5, true);
         pos.set_piece(ur::Side::upper, 10, true);
-        // Also give lower another piece on step 2 so there are multiple legal moves.
-        pos.finished[ur::side_index(ur::Side::lower)] = 6;
-        // Adjust counts cleanly: 6 finished + 1 on step 14 = 7. Let's test 6 finished vs move:
-        // Actually if 6 finished, only 1 piece left on board (14). Let's test 6 finished + 1 on 14?
-        // Better: put 5 finished, 1 on 14, 1 on 2 -> bearing off 14 is still best!
-        pos.finished = {5, 5};
-        pos.set_piece(ur::Side::lower, 2, true);
         auto r = ur::apply_roll(pos, ur::DiceRoll::from_pattern(1));
         for (auto diff : {ur::ai::Difficulty::Apprentice, ur::ai::Difficulty::Scribe,
                           ur::ai::Difficulty::Master}) {
@@ -42,14 +37,13 @@ void test_tactical_puzzles()
         }
     }
 
-    // Puzzle 2: Central rosette (step 8) vs vulnerable capture (step 6 -> 10 where opp sits on 8).
+    // Puzzle 2: Central flower versus a capture vulnerable to recapture.
     {
         auto pos = ur::starting_position(ur::Side::lower);
-        pos.reserve = {4, 4};
+        pos.reserve = {4, 5};
         pos.set_piece(ur::Side::lower, 6, true);  // Roll 2 -> central rosette (8)!
-        pos.set_piece(ur::Side::lower, 9, true);  // Roll 2 -> captures upper on 11, but upper on 9 can recapture on 2!
+        pos.set_piece(ur::Side::lower, 9, true);  // 9 -> 11 can be recaptured from 10.
         pos.set_piece(ur::Side::upper, 11, true);
-        pos.set_piece(ur::Side::upper, 9, false); // Can't overlap lower on 9
         pos.set_piece(ur::Side::upper, 7, true);
         pos.set_piece(ur::Side::upper, 10, true);
         auto r = ur::apply_roll(pos, ur::DiceRoll::from_pattern(3)); // roll 2
@@ -85,7 +79,7 @@ void test_tactical_puzzles()
     // using a safe start-lane waiting move instead of abandoning square 8.
     {
         auto pos = ur::starting_position(ur::Side::lower);
-        pos.reserve = {5, 4};
+        pos.reserve = {5, 5};
         pos.set_piece(ur::Side::lower, 8, true);
         pos.set_piece(ur::Side::lower, 2, true); // Roll 2 -> hits rosette 4!
         pos.set_piece(ur::Side::upper, 6, true); // Threatening to take 8 on a 2 if vacated!
@@ -100,7 +94,7 @@ void test_tactical_puzzles()
     // rather than making a passive start-lane move.
     {
         auto pos = ur::starting_position(ur::Side::lower);
-        pos.reserve = {4, 4};
+        pos.reserve = {5, 5};
         pos.set_piece(ur::Side::lower, 11, true); // Threatened by upper on 9 (2 = 6/16) and 10 (1 = 4/16)!
         pos.set_piece(ur::Side::lower, 1, true);
         pos.set_piece(ur::Side::upper, 9, true);
@@ -109,6 +103,93 @@ void test_tactical_puzzles()
         auto d = ur::ai::choose_move(r.next, {ur::ai::Difficulty::Master, std::chrono::milliseconds(120), 1});
         check(d.best_move.has_value() && d.best_move->from == 11 && d.best_move->to == 13,
               "Master escapes threatened advanced piece on 11 into safe exit lane 13");
+    }
+}
+
+void test_endgame_choices()
+{
+    using namespace ur;
+    using ai::Difficulty;
+    const ai::SearchConfig master{Difficulty::Master, std::chrono::milliseconds(0), 1};
+
+    // Same roll and same two counters. Moving the opposition changes the
+    // best plan. Check both the extra-roll and passed-turn perspectives.
+    for (Side side : {Side::upper, Side::lower}) {
+        for (int enemy : {4, 7}) {
+            auto pos = starting_position(side);
+            pos.reserve = {0, 0};
+            pos.finished[side_index(side)] = 5;
+            pos.finished[side_index(opponent(side))] = 6;
+            pos.set_piece(side, 4, true);
+            pos.set_piece(side, 11, true);
+            pos.set_piece(opponent(side), enemy, true);
+            auto rolled = apply_roll(pos, DiceRoll::from_pattern(15)).next;
+            const auto d = ai::choose_move(rolled, master);
+            check(d.best_move && d.best_move->from == (enemy == 7 ? 4 : 11),
+                  "Master switches between taking the flower and bearing off");
+            check(d.ranked_moves.size() == 2 && d.nodes_visited == 2,
+                  "Solved positions need just one lookup per choice");
+            for (const auto &entry : d.ranked_moves) {
+                const double p = entry.score / 200 + 0.5;
+                const double expected = entry.move.from == 4
+                    ? (enemy == 7 ? 0.430958 : 0.493986)
+                    : (enemy == 7 ? 0.327792 : 0.509660);
+                check(std::abs(p - expected) < 0.00002, "Finkel endgame win probability");
+            }
+        }
+    }
+
+    const auto rules = masters_rules();
+    auto pos = starting_position(Side::lower, rules);
+    pos.finished = {6, 4};
+    pos.reserve = {0, 1};
+    pos.set_piece(Side::upper, 16, true);
+    pos.set_piece(Side::lower, 8, true);
+    pos.set_piece(Side::lower, 11, true);
+    auto rolled = apply_roll(pos, DiceRoll::from_pattern(0), rules).next;
+    const auto d = ai::choose_move(rolled, master, rules);
+    check(d.best_move && d.best_move->to == 12 && d.best_move->captures
+              && d.best_move->lands_on_rosette, "Masters all-blank roll captures on the reverse loop");
+    check(d.nodes_visited == 3, "Masters includes the reserve choice in the endgame");
+}
+
+void test_search_and_variety()
+{
+    using namespace ur;
+    using ai::Difficulty;
+    // Six remaining counters. Bearing off reaches the table, but entering
+    // from reserve keeps a 36.41% chance of winning versus 32.08%.
+    auto pos = starting_position(Side::lower);
+    pos.finished = {5, 3};
+    pos.reserve = {0, 2};
+    pos.set_piece(Side::upper, 1, true);
+    pos.set_piece(Side::upper, 2, true);
+    pos.set_piece(Side::lower, 9, true);
+    pos.set_piece(Side::lower, 12, true);
+    auto rolled = apply_roll(pos, DiceRoll::from_pattern(7)).next;
+    const auto d = ai::choose_move(rolled, {Difficulty::Master});
+    check(d.best_move && d.best_move->from == 0 && d.depth_reached > 1,
+          "Master can prefer bringing in a reserve over entering a solved endgame");
+
+    // With the last five Masters steps shared in opposite directions,
+    // 13 -> 16 is stronger than 4 -> 7 (76.08% versus 71.78%).
+    const auto rules = masters_rules();
+    pos = starting_position(Side::lower, rules);
+    pos.finished = {2, 5};
+    pos.reserve = {2, 0};
+    for (int step : {1, 4, 6})
+        pos.set_piece(Side::upper, step, true);
+    pos.set_piece(Side::lower, 4, true);
+    pos.set_piece(Side::lower, 13, true);
+    rolled = apply_roll(pos, DiceRoll::from_pattern(7), rules).next;
+    const auto m = ai::choose_move(rolled, {Difficulty::Master}, rules);
+    check(m.best_move && m.best_move->to == 16, "Master takes the last flower on the Masters loop");
+
+    for (auto level : {Difficulty::Novice, Difficulty::Scribe}) {
+        const ai::SearchConfig config{level, std::chrono::milliseconds(100), 1234};
+        const auto first = ai::choose_move(rolled, config, rules);
+        const auto second = ai::choose_move(rolled, config, rules);
+        check(first.best_move && first.best_move == second.best_move, "Fixed seed reproduces play");
     }
 }
 
@@ -229,6 +310,8 @@ void test_masters_ai()
 int main()
 {
     test_tactical_puzzles();
+    test_endgame_choices();
+    test_search_and_variety();
     test_strength_benchmark();
     test_masters_ai();
 

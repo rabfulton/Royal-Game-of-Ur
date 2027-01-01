@@ -116,16 +116,16 @@ Use sparse plucked phrases for the opening and quiet passages between turns. Exp
 
 ## Computer opponent
 
-Use expectiminimax to weigh possible replies and future dice rolls. For totals zero through four, the probabilities are **1, 4, 6, 4, 1 out of 16**. A bonus roll keeps the same player in control of the next decision.
+All levels use the same fair dice. Finkel gives rolls zero through four weights of 1, 4, 6, 4 and 1 out of 16. Masters gives moves one through four weights of 3, 3, 1 and 1 out of 8. Expectiminimax averages over these outcomes and keeps the same player in control after a bonus roll.
 
-Start by valuing counters home, progress, capture risk, safe squares and extra rolls. Give every opponent the same fair dice. Adjust strength through move selection and search depth.
+Each ruleset has a small neural network that estimates the next roller’s winning chances. With five or fewer counters left between the players, including reserves, a table supplies 16-bit win probabilities under optimal play. The same tables also evaluate branches that reach the endgame during search.
 
 | Level | Behaviour |
 | --- | --- |
-| Novice | Favours simple progress and occasionally overlooks a tactic. |
-| Apprentice | Recognises captures, rosettes and immediate threats. |
-| Scribe | Weighs several possible replies and their probabilities. |
-| Master | Searches deeper within a time budget and reuses evaluated positions. |
+| Novice | Favours captures, flowers and bearing off. Varies its choices while avoiding moves estimated to cost over 15 percentage points. |
+| Apprentice | Uses positional heuristics and looks one roll ahead for immediate threats. |
+| Scribe | Looks two rolls ahead using the learned evaluator and varies close decisions by up to 1.5 percentage points in Finkel and 1 in Masters. |
+| Master | Searches up to five future rolls within the time budget and takes the highest-rated move from the last complete search. |
 
 Use the same evaluation to support **Explain Move**. Compare two legal moves and give a concrete reason the player can check on the board.
 

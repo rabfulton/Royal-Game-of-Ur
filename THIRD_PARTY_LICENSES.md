@@ -33,6 +33,37 @@ https://github.com/rabfulton/Royal-Game-of-Ur
 - **Terms**: Redistributed under the Microsoft Visual Studio Redistributable license terms
   for software built with Visual Studio.
 
+## Royal Game of Ur solution data
+
+The endgame tables and trained evaluators in `assets/ai/` derive from
+[RoyalUrModels](https://huggingface.co/sothatsit/RoyalUrModels) by Padraig Lamont
+and Jeroen Olieslagers. The model repository designates the data as MIT licensed.
+The [solution report](https://royalur.net/solved) describes how the authors computed
+the values. This project extracts a subset of the Finkel and three-dice Masters
+values and trains separate small networks for the remaining positions.
+
+MIT License
+
+Copyright (c) Padraig Lamont and Jeroen Olieslagers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Original Game Assets
 
 All 3D models (`assets/models/`), surface textures (`assets/textures/`), light probes
