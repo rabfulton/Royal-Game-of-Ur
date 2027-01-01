@@ -249,8 +249,40 @@ Item {
     }
     property SceneEnvironment highEnvironment: null
     function ensureHighEnvironment() {
-        if (highQuality && !highEnvironment)
-            highEnvironment = highEnvComponent.createObject(sceneRoot) as SceneEnvironment
+        if (highQuality && !highEnvironment) {
+            const env = highEnvComponent.createObject(sceneRoot) as ExtendedSceneEnvironment
+            if (env)
+                trimUnusedGlowLevels(env)
+            highEnvironment = env
+        }
+    }
+
+    // Qt builds all seven blur pairs during component completion, even when
+    // the tonemapper only samples level one. Keep Qt's original passes if
+    // the chain doesn't match the expected layout.
+    function trimUnusedGlowLevels(env: ExtendedSceneEnvironment) {
+        if (!env.glowEnabled || env.glowLevel !== ExtendedSceneEnvironment.One)
+            return
+        const levels = 7
+        for (const child of env.children) {
+            const effect = child as Effect
+            if (!effect || effect.passes.length !== 2 * levels + 1)
+                continue
+            const passes = effect.passes
+            const tonemap = passes[2 * levels]
+            if (tonemap.commands.length !== levels
+                    || !tonemap.shaders[0]?.shader.toString().endsWith("/tonemapper.frag"))
+                continue
+            for (let i = 0; i < levels; ++i) {
+                const input = tonemap.commands[i] as BufferInput
+                if (!input?.buffer || input.buffer !== passes[2 * i + 1].output
+                        || input.sampler.toString() !== "glowBuffer" + (i + 1))
+                    return
+            }
+            tonemap.commands = [tonemap.commands[0]] // qmllint disable read-only-property
+            effect.passes = [passes[0], passes[1], tonemap] // qmllint disable read-only-property
+            return
+        }
     }
     onHighQualityChanged: ensureHighEnvironment()
 
@@ -416,6 +448,10 @@ Item {
             probeExposure: sceneRoot.environmentPreset.probeExposure
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
+            // At the table and overhead, reject hidden pixels before shading
+            // relief and soft shadows. A second geometry pass costs more than
+            // it saves in close-ups and on the detailed board.
+            depthPrePassEnabled: !depthOfFieldEnabled && !sceneRoot.match.detailedBoardMesh
             specularAAEnabled: true
             aoEnabled: true
             aoDistance: 12
@@ -435,6 +471,7 @@ Item {
             vignetteRadius: 0.095
 
             glowEnabled: true
+            glowLevel: ExtendedSceneEnvironment.One
             glowHDRMinimumValue: 2.0
             glowIntensity: 0.14
             glowBlendMode: ExtendedSceneEnvironment.Screen
