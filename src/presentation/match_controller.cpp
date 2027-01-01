@@ -443,8 +443,10 @@ void MatchController::setReducedMotion(bool enabled)
     if (m_reducedMotion == enabled)
         return;
     m_reducedMotion = enabled;
-    if (enabled)
-        skipMoveAnimation();
+    if (enabled && !m_captureOffset.isNull()) {
+        m_captureOffset = {};
+        emit captureOffsetChanged();
+    }
     saveSettings();
     emit settingsChanged();
 }
@@ -1138,7 +1140,7 @@ void MatchController::commitMove(const ur::Move &move)
                                           {"x", at.x()}, {"y", at.y()}, {"z", at.z()}});
     }
 
-    const float rate = m_fastMoves ? 1.75f : (humanTurn() ? 1.0f : 1.2f);
+    const float rate = m_fastMoves ? 1.75f : 1.0f;
     m_pendingMove = PendingMove{move, res.next, id, victim,
         CounterMotion(std::move(route), piece.pose.position.y() - origin.y(), reserve, m_fastMoves), rate};
 
@@ -1159,10 +1161,6 @@ void MatchController::commitMove(const ur::Move &move)
     m_previewLabel.clear();
     m_previewPath.clear();
 
-    if (m_reducedMotion) {
-        skipMoveAnimation();
-        return;
-    }
     m_sound.playCounterSlide(origin.x());
     refreshCounterSelectability();
     m_counters.setPose(id, m_pendingMove->track.mover(0));
@@ -1195,7 +1193,7 @@ void MatchController::stepMoveFrame(float dtSeconds)
             m_sound.playCounterKnock(victim.position.x());
         if (crossed(track.returnMs()))
             m_sound.playCounterReturn(victim.position.x());
-        const auto offset = track.impulse(now);
+        const auto offset = m_reducedMotion ? QVector3D() : track.impulse(now);
         if (offset != m_captureOffset) {
             m_captureOffset = offset;
             emit captureOffsetChanged();
@@ -1248,8 +1246,10 @@ void MatchController::finishMove()
 
     QString msg;
     if (m_pos.phase == ur::Phase::Finished && m_pos.winner) {
-        msg = QStringLiteral("%1 brings all seven counters home and wins the match!")
-                  .arg(sideName(*m_pos.winner));
+        const QString winner = (*m_pos.winner == ur::Side::lower)
+            ? QStringLiteral("Light Shell")
+            : QStringLiteral("Dark Shale");
+        msg = QStringLiteral("%1 brings all seven counters home and wins the match!").arg(winner);
     } else if (move.captures && move.lands_on_rosette) {
         msg = QStringLiteral("%1 captures on square %2 and lands on a flower — roll again!")
                   .arg(sideName(mover))
@@ -1345,7 +1345,7 @@ void MatchController::runAiMoveSearch()
                 guard->m_aiPreview = guard->moveTarget(chosen);
                 guard->m_aiPreview.insert("pieceId", guard->findCounter(chosen.side, chosen.from));
                 emit guard->selectionChanged();
-                QTimer::singleShot(380, guard, [guard, gen, chosen]() {
+                QTimer::singleShot(520, guard, [guard, gen, chosen]() {
                     if (!guard || gen != guard->m_matchGeneration)
                         return;
                     guard->clearAiPreview();
@@ -1362,7 +1362,10 @@ void MatchController::runAiMoveSearch()
 void MatchController::updateStatusHeadline()
 {
     if (m_pos.phase == ur::Phase::Finished && m_pos.winner) {
-        m_statusHeadline = QStringLiteral("%1 Wins").arg(sideName(*m_pos.winner));
+        const QString winner = (*m_pos.winner == ur::Side::lower)
+            ? QStringLiteral("Light Shell")
+            : QStringLiteral("Dark Shale");
+        m_statusHeadline = QStringLiteral("%1 Wins").arg(winner);
     } else if (m_pos.phase == ur::Phase::OpeningRollOff) {
         m_statusHeadline = QStringLiteral("Opening Throw · %1").arg(sideName(m_pos.active_side));
     } else if (m_pos.phase == ur::Phase::AwaitingRoll) {
@@ -1434,11 +1437,11 @@ void MatchController::loadSettings()
     m_diceCameraMode = std::clamp(store->value(QStringLiteral("diceCameraMode"),
                                                static_cast<int>(DiceCamEveryRoll)).toInt(), 0, 2);
     m_environmentSetting = std::clamp(store->value(QStringLiteral("environmentSetting"),
-                                                   static_cast<int>(EnvCourtyardUr)).toInt(), 0, 4);
+                                                   static_cast<int>(EnvLamplitRoom)).toInt(), 0, 4);
     m_graphicsQuality = std::clamp(store->value(QStringLiteral("graphicsQuality"), 1).toInt(), 0, 2);
     m_detailedBoardMesh = store->value(QStringLiteral("detailedBoardMesh"), false).toBool();
     m_weatheredBoard = store->value(QStringLiteral("weatheredBoard"), true).toBool();
-    m_reducedMotion = store->value(QStringLiteral("reducedMotion"), false).toBool();
+    m_reducedMotion = store->value(QStringLiteral("reducedMotion"), true).toBool();
     m_sound.setMuted(store->value(QStringLiteral("soundMuted"), false).toBool());
     m_sound.setMusicVolume(
         std::clamp(store->value(QStringLiteral("musicVolume"), 0.45f).toFloat(), 0.0f, 1.0f));

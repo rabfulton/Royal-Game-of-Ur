@@ -19,7 +19,7 @@ float smooth(float t)
 
 float travelTime(const QVector3D &from, const QVector3D &to)
 {
-    return from.y() == to.y() ? 110 : 170;
+    return from.y() == to.y() ? 185 : 250;
 }
 
 CounterPose resting(const QVector3D &at, float compression = 0)

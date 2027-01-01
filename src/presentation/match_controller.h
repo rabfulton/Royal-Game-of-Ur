@@ -341,11 +341,11 @@ private:
     ur::Side m_humanSide{ur::Side::lower};
     ur::ai::Difficulty m_difficulty{ur::ai::Difficulty::Apprentice};
     int m_diceCameraMode{DiceCamEveryRoll};
-    int m_environmentSetting{EnvCourtyardUr};
+    int m_environmentSetting{EnvLamplitRoom};
     int m_graphicsQuality{1};
     bool m_detailedBoardMesh{false};
     bool m_weatheredBoard{true};
-    bool m_reducedMotion{false};
+    bool m_reducedMotion{true};
     bool m_flipBoardTwoPlayer{true};
     bool m_showRouteHints{true};
 

@@ -268,11 +268,11 @@ void test_persisted_settings()
         ctrl.setSaveDirectory(tempDir.path());
         ctrl.setDifficulty(3);
         ctrl.setDiceCameraMode(MatchController::DiceCamOff);
-        ctrl.setEnvironmentSetting(MatchController::EnvLamplitRoom);
+        ctrl.setEnvironmentSetting(MatchController::EnvCourtyardUr);
         ctrl.setGraphicsQuality(2);
         ctrl.setDetailedBoardMesh(true);
         ctrl.setWeatheredBoard(false);
-        ctrl.setReducedMotion(true);
+        ctrl.setReducedMotion(false);
         ctrl.setSoundMuted(true);
         ctrl.setMusicVolume(0.85f);
         ctrl.setEffectsVolume(0.35f);
@@ -285,11 +285,11 @@ void test_persisted_settings()
     reloaded.setSaveDirectory(tempDir.path());
     check(reloaded.difficulty() == 3, "Persisted difficulty restored");
     check(reloaded.diceCameraMode() == MatchController::DiceCamOff, "Persisted dice camera mode restored");
-    check(reloaded.environmentSetting() == MatchController::EnvLamplitRoom, "Persisted environment restored");
+    check(reloaded.environmentSetting() == MatchController::EnvCourtyardUr, "Persisted environment restored");
     check(reloaded.graphicsQuality() == 2, "Persisted graphics quality restored");
     check(reloaded.detailedBoardMesh(), "Persisted board mesh detail restored");
     check(!reloaded.weatheredBoard(), "Persisted board finish restored");
-    check(reloaded.reducedMotion(), "Persisted reduced motion restored");
+    check(!reloaded.reducedMotion(), "Persisted reduced motion restored");
     check(reloaded.soundMuted(), "Persisted mute state restored");
     check(std::abs(reloaded.musicVolume() - 0.85f) < 0.01f, "Persisted music volume restored");
     check(std::abs(reloaded.effectsVolume() - 0.35f) < 0.01f, "Persisted effects volume restored");
@@ -298,6 +298,7 @@ void test_persisted_settings()
     check(reloaded.fastMoves(), "Persisted fast moves setting restored");
 
     // Verify reduced motion keeps the camera fixed AND preserves natural 2.45 s dice physics.
+    reloaded.setReducedMotion(true);
     reloaded.startTwoPlayers();
     reloaded.rollDice();
     check(reloaded.isRolling() && !reloaded.cinematicCameraActive(),
@@ -324,6 +325,7 @@ void test_dice_frame_pacing()
     for (int fps : {10, 16, 24, 30, 60, 144}) {
         MatchController ctrl;
         ctrl.setSaveDirectory(tempDir.path());
+        ctrl.setReducedMotion(false);
         ctrl.startTwoPlayers();
         ctrl.rollDice();
         const int total = ctrl.lastRollTotal();
@@ -437,11 +439,11 @@ void test_counter_motion()
     const QVector3D start(-128.75f, 24, 34), corner(-128.75f, 24, 0), end(-93.25f, 24, 0);
     const CounterMotion hop({{start}, {corner}, {end}}, 0, {}, false);
     check(hop.mover(0).position == start, "Motion starts at the origin");
-    check(hop.mover(130).rotation.length() > 2 && hop.mover(130).position.y() > 30,
+    check(hop.mover(207).rotation.length() > 2 && hop.mover(207).position.y() > 30,
           "Counter lifts and tilts in flight");
-    check(hop.mover(185).position == corner, "The counter touches down at the corner");
-    check(hop.mover(240).position.z() == 0, "Turn follows the shared row");
-    check(hop.mover(hop.arrivalMs() + 30).scaleY < 0.9f, "Landing compresses the counter");
+    check(hop.mover(300).position == corner, "The counter touches down at the corner");
+    check(hop.mover(390).position.z() == 0, "Turn follows the shared row");
+    check(hop.mover(hop.arrivalMs() + 45).scaleY < 0.9f, "Landing compresses the counter");
     const auto final = hop.mover(hop.durationMs());
     check(final.position == end && final.rotation.isNull() && final.scaleY == 1,
           "Counter settles flat at the destination");
@@ -499,15 +501,15 @@ void test_route_and_input()
     ctrl.requestHint();
     check(ctrl.moveAnimating() && !ctrl.isRolling() && !ctrl.canRoll() && ctrl.selectedFrom() == -1,
           "No roll, selection or second move during travel");
-    ctrl.stepMoveFrame(0.245f);
+    ctrl.stepMoveFrame(0.365f);
     check(position(ctrl, 4) == ctrl.squareWorldPos(3, 2) && position(ctrl, 0) == stationary,
           "Entry visits square one while unchosen counters stay in their slots");
     check(ctrl.rosettePulseStep() == -1, "No premature shimmer");
-    ctrl.stepMoveFrame(0.35f);
+    ctrl.stepMoveFrame(0.57f);
     check(ctrl.rosettePulseStep() == 4 && !ctrl.canRoll(), "Rosette responds during settle");
-    ctrl.stepMoveFrame(0.05f);
+    ctrl.stepMoveFrame(0.10f);
     check(!ctrl.moveAnimating() && ctrl.canRoll() && ctrl.activeSide() == 1 && ctrl.lowerReserve() == 6,
-          "Four-square entry finishes in under 650 ms and awards the bonus roll");
+          "Four-square entry finishes calmly and awards the bonus roll");
 
     rec.actions.push_back(ur::RecordedAction::make_move(0, 4));
     rec.actions.push_back(roll(4));
@@ -517,24 +519,30 @@ void test_route_and_input()
           "Occupied entry square blocks reserve previews");
     ctrl.selectOrigin(4);
     ctrl.confirmSelectedMove();
-    ctrl.stepMoveFrame(0.185f);
+    ctrl.stepMoveFrame(0.300f);
     check(position(ctrl, 6) == ctrl.squareWorldPos(0, 1), "Resumed counter turns onto square five");
     ctrl.setReducedMotion(true);
+    check(ctrl.moveAnimating() && position(ctrl, 6) == ctrl.squareWorldPos(0, 1),
+          "Enabling reduced motion keeps an in-flight counter move animating");
+    ctrl.stepMoveFrame(0.70f);
     check(!ctrl.moveAnimating() && position(ctrl, 6) == ctrl.squareWorldPos(3, 1),
-          "Enabling reduced motion completes an in-flight move");
+          "In-flight move finishes normally under reduced motion");
     saveScenario(dir, rec);
     ctrl.resumeSavedMatch();
     ctrl.selectOrigin(4);
     ctrl.confirmSelectedMove();
+    check(ctrl.moveAnimating() && ctrl.captureOffset().isNull(),
+          "Reduced motion still animates counter moves while keeping the camera steady");
+    ctrl.stepMoveFrame(1.0f);
     check(!ctrl.moveAnimating() && ctrl.canRoll() && ctrl.captureOffset().isNull(),
-          "Reduced motion resolves a move immediately");
+          "Animated move under reduced motion completes cleanly");
     ctrl.setReducedMotion(false);
     ctrl.setFastMoves(true);
     saveScenario(dir, rec);
     ctrl.resumeSavedMatch();
     ctrl.selectOrigin(4);
     ctrl.confirmSelectedMove();
-    ctrl.stepMoveFrame(0.34f);
+    ctrl.stepMoveFrame(0.56f);
     check(!ctrl.moveAnimating() && ctrl.canRoll(), "Fast mode shortens route travel");
 
     saveScenario(dir, rec);
@@ -584,8 +592,8 @@ void test_ai_move_handoff()
     QTimer::singleShot(650, &wait, &QEventLoop::quit);
     wait.exec();
     check(ctrl.moveAnimating() && !ctrl.isRolling(), "Bonus roll waits for the AI counter");
-    ctrl.stepMoveFrame(0.55f);
-    check(!ctrl.moveAnimating() && ctrl.upperReserve() == 6, "AI move uses the shorter timing");
+    ctrl.stepMoveFrame(1.05f);
+    check(!ctrl.moveAnimating() && ctrl.upperReserve() == 6, "AI move finishes at the same calm pace");
     QTimer::singleShot(1500, &wait, &QEventLoop::quit);
     wait.exec();
     check(ctrl.isRolling() && !ctrl.cinematicCameraActive(),
@@ -615,10 +623,10 @@ void test_bearing_off()
           "Bearing off previews the active side's exit");
     ctrl.selectOrigin(12);
     ctrl.confirmSelectedMove();
-    ctrl.stepMoveFrame(0.295f);
+    ctrl.stepMoveFrame(0.485f);
     check(ctrl.winnerSide() < 0 && position(ctrl, 0) == ctrl.squareWorldPos(6, 2),
           "Last piece crosses the exit rosette before victory");
-    ctrl.stepMoveFrame(0.3f);
+    ctrl.stepMoveFrame(0.40f);
     check(ctrl.winnerSide() == 1 && ctrl.lowerFinished() == 7 && !ctrl.hasSavedMatch(),
           "Victory appears after the final counter lands");
     check(position(ctrl, 0) == QVector3D(93.25f, 9.7f, 103), "Final counter tops the first stack");
@@ -653,6 +661,7 @@ void test_capture_clicking_opponent_counter()
 
     MatchController ctrl;
     ctrl.setSaveDirectory(tempDir.path());
+    ctrl.setReducedMotion(false);
     ctrl.resumeSavedMatch();
 
     check(ctrl.phase() == static_cast<int>(ur::Phase::AwaitingMove), "Resumed into capture position");
@@ -688,7 +697,7 @@ void test_capture_clicking_opponent_counter()
     // 2) Click opponent's counter directly -> MUST confirm the capture and send Upper back to reserve!
     ctrl.selectCounterById(upperId);
     const auto target = ctrl.squareWorldPos(2, 1);
-    ctrl.stepMoveFrame(0.32f);
+    ctrl.stepMoveFrame(0.52f);
     check(ctrl.moveAnimating() && ctrl.upperReserve() == 6 && ctrl.activeSide() == 1,
           "Capture holds the turn until both counters settle");
     check(position(ctrl, upperId) == target && std::abs(position(ctrl, lowerId).distanceToPoint(target) - 21.4f) < 0.01f,
@@ -701,17 +710,17 @@ void test_capture_clicking_opponent_counter()
     resumed.resumeSavedMatch();
     check(!resumed.moveAnimating() && resumed.upperReserve() == 7 && resumed.canRoll(),
           "Mid-capture save contains exactly one completed move");
-    ctrl.stepMoveFrame(0.21f);
+    ctrl.stepMoveFrame(0.28f);
     check(position(ctrl, lowerId) == target && position(ctrl, upperId).y() > 24 && !ctrl.canRoll(),
           "Attacker settles while victim arcs to the reserve");
-    ctrl.stepMoveFrame(0.36f);
+    ctrl.stepMoveFrame(0.46f);
     check(!ctrl.moveAnimating() && ctrl.captureOffset().isNull() && ctrl.upperReserve() == 7
           && position(ctrl, upperId) == QVector3D(-77, 0, -126), "Victim returns to its stable tray slot");
     saveScenario(tempDir, rec);
     ctrl.resumeSavedMatch();
     ctrl.selectOrigin(5);
     ctrl.confirmSelectedMove();
-    ctrl.stepMoveFrame(0.32f);
+    ctrl.stepMoveFrame(0.52f);
     ctrl.skipMoveAnimation();
     ctrl.skipMoveAnimation();
     check(ctrl.captureOffset().isNull() && ctrl.upperReserve() == 7 && ctrl.canRoll(),

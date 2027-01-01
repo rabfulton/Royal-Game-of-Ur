@@ -210,7 +210,7 @@ Item {
             if (sceneRoot.match.isRolling)
                 sceneRoot.match.stepDiceFrame(frameTime)
             else if (sceneRoot.match.moveAnimating)
-                sceneRoot.match.stepMoveFrame(frameTime)
+                sceneRoot.match.stepMoveFrame(Math.min(frameTime, 0.05))
             if (sceneRoot.titleReelActive)
                 sceneRoot.titleReelTime += Math.min(frameTime, 0.05)
         }
@@ -621,7 +621,7 @@ Item {
             property vector3d centre
             property real progress: 0
             readonly property real pulse: Math.sin(Math.PI * progress)
-            visible: sweep.running && !sceneRoot.match.reducedMotion && !sceneRoot.match.inTitleScreen
+            visible: sweep.running && !sceneRoot.match.inTitleScreen
             source: "#Rectangle"
             position: Qt.vector3d(centre.x + 14 * (progress - 0.5), centre.y + 0.65, centre.z)
             eulerRotation: Qt.vector3d(-90, progress * 35, 0)
@@ -673,11 +673,10 @@ Item {
                 motif: "Dot"
                 diameter: 12
                 property real reveal: 0
-                readonly property real amount: sceneRoot.match.reducedMotion ? 1 : reveal
-                opacity: amount
-                position: Qt.vector3d(modelData.x, modelData.y + 0.45 + (1 - amount) * 3, modelData.z)
+                opacity: reveal
+                position: Qt.vector3d(modelData.x, modelData.y + 0.45 + (1 - reveal) * 3, modelData.z)
                 SequentialAnimation on reveal {
-                    running: dot.visible && !sceneRoot.match.reducedMotion
+                    running: dot.visible
                     PauseAnimation { duration: dot.index * 30 }
                     NumberAnimation { from: 0; to: 1; duration: 145; easing.type: Easing.OutCubic }
                 }
@@ -738,9 +737,9 @@ Item {
 
                 readonly property bool computerChoice: sceneRoot.match.aiPreview.pieceId === pieceId
                 readonly property bool hovered: dragHandler.playableDisc === disc && !selected
-                property real hoverLift: hovered && !sceneRoot.match.reducedMotion ? 1.5 : 0
+                property real hoverLift: hovered ? 1.5 : 0
                 Behavior on hoverLift {
-                    enabled: !sceneRoot.match.reducedMotion && !pieceNode.selected && disc.playable
+                    enabled: !pieceNode.selected && disc.playable
                     NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                 }
 

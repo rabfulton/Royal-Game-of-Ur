@@ -34,7 +34,7 @@ public:
     float durationMs() const { return (m_reserve ? returnMs() : arrivalMs()) + settle; }
 
 private:
-    static constexpr float lift = 75, pause = 60, followThrough = 130, flight = 450, settle = 65;
+    static constexpr float lift = 115, pause = 90, followThrough = 180, flight = 560, settle = 95;
     std::vector<Stop> m_route;
     float m_initialLift;
     std::optional<QVector3D> m_reserve;
