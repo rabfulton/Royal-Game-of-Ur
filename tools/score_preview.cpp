@@ -15,7 +15,7 @@ int main(int argc, char **argv)
     }
     Score::Bank bank;
     int index = 0;
-    for (auto name : {"courtyard", "opening", "crossing", "homeward", "victory", "cast"}) {
+    for (auto name : {"courtyard", "opening", "crossing", "homeward", "victory"}) {
         std::ifstream in(std::string(argv[1]) + "/" + name + ".wav", std::ios::binary | std::ios::ate);
         if (!in || in.tellg() < 48)
             return 1;
@@ -37,8 +37,6 @@ int main(int argc, char **argv)
             music.request(Cue::Homeward);
         if (t == 16 * Score::bar)
             music.request(Cue::Victory);
-        if (t == 5 * Score::bar + Score::rate / 4 || t == 13 * Score::bar + Score::rate / 3)
-            music.cast();
         const auto frame = music.nextFrame();
         for (auto x : {frame.left, frame.right}) {
             const float tail = std::min(1.f, float(end - t) / Score::bar);

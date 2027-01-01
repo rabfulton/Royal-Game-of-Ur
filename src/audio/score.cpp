@@ -13,13 +13,6 @@ void Score::request(Cue cue)
         m_target = cue;
 }
 
-void Score::cast()
-{
-    // Skipping a throw or clicking twice mustn't truncate a ringing pluck.
-    if (m_castFrame < 0)
-        m_castFrame = 0;
-}
-
 void Score::setVolume(float volume)
 {
     m_goal = std::clamp(volume, 0.0f, 1.0f);
@@ -69,13 +62,6 @@ Stereo Score::nextFrame()
     if (++m_frame == loopFrames(m_current) && m_current != Cue::Victory)
         m_frame = 0;
 
-    if (m_castFrame >= 0) {
-        const Stereo flourish = sample(Cue::Cast, m_castFrame);
-        result.left += flourish.left;
-        result.right += flourish.right;
-        if (++m_castFrame >= static_cast<int>(clip(Cue::Cast).size() / 2))
-            m_castFrame = -1;
-    }
     const float step = 1.f / (rate * 0.045f);
     m_volume += std::clamp(m_goal - m_volume, -step, step);
     return {result.left * m_volume, result.right * m_volume};

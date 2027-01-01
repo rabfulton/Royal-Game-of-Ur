@@ -28,7 +28,7 @@ inline float next_noise(std::uint32_t &state) noexcept
 std::optional<Score::Bank> loadScore()
 {
     Score::Bank bank;
-    constexpr std::array names{"courtyard", "opening", "crossing", "homeward", "victory", "cast"};
+    constexpr std::array names{"courtyard", "opening", "crossing", "homeward", "victory"};
     static_assert(names.size() == static_cast<int>(Cue::Count));
     for (size_t i = 0; i < names.size(); ++i) {
         QFile file(QStringLiteral(":/music/%1.wav").arg(names[i]));
@@ -233,11 +233,6 @@ void SoundEngine::spawnPluck(float freqHz, float delaySec, float gain, float dec
 
 void SoundEngine::playDiceToss(float worldX)
 {
-    if (m_score) {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_score->cast();
-    }
-
     // A loose, muffled rattle centred on the hand as the stones separate.
     std::uniform_real_distribution<float> spacing(0.013f, 0.032f);
     float delay = 0.0f;

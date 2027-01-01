@@ -10,7 +10,7 @@
 namespace ur::audio {
 
 // The four repeating cues share a pulse and a two-bar phrase length.
-enum class Cue { Courtyard, Opening, Crossing, Homeward, Victory, Cast, Count };
+enum class Cue { Courtyard, Opening, Crossing, Homeward, Victory, Count };
 
 inline Cue matchCue(const Position &position)
 {
@@ -42,7 +42,6 @@ public:
 
     explicit Score(Bank clips);
     void request(Cue next);
-    void cast();
     void setVolume(float volume);
     Stereo nextFrame();
     Cue current() const { return m_current; }
@@ -58,7 +57,6 @@ private:
     int m_fromFrame = 0;
     int m_fade = 0;
     int m_fadeLength = 0;
-    int m_castFrame = -1;
     float m_volume = 0;
     float m_goal = 0.45f;
 };

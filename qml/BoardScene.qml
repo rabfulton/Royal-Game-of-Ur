@@ -27,11 +27,19 @@ Item {
     // 274 mm across the two outer rims. Leave 88 px above and below for the HUD.
     readonly property real tableDistance: Math.max(373, 625 * height / Math.max(1, width))
     readonly property real overheadDistance: 12 + 400 / (1 - 176 / Math.max(600, height / uiScale))
+    // Keep the cedar table (860 x 560 mm) filling the view when zoomed out.
+    readonly property real maxDistance: {
+        const tableSpan = 1170 * height / Math.max(1, width)
+        const limit = cameraPreset === "overhead" ? Math.min(780, tableSpan)
+                    : cameraPreset === "inspect" ? Math.min(450, tableSpan)
+                    : Math.min(580, tableSpan)
+        return Math.max(presetDistance, limit)
+    }
     CameraSpring { id: yaw; target: 4; enabled: sceneRoot.animateCamera }
     CameraSpring { id: pitch; target: 37; enabled: sceneRoot.animateCamera }
     CameraSpring {
         id: distance
-        target: Math.max(70, Math.min(1450, sceneRoot.zoom * sceneRoot.presetDistance))
+        target: Math.max(70, Math.min(sceneRoot.maxDistance, sceneRoot.zoom * sceneRoot.presetDistance))
         enabled: sceneRoot.animateCamera
         frequency: 24
     }
@@ -482,9 +490,9 @@ Item {
             softShadowQuality: sceneRoot.lowQuality ? Light.Hard : (sceneRoot.highQuality ? Light.PCF16 : Light.PCF4)
             pcfFactor: 0.57
             shadowFactor: sceneRoot.environmentPreset.shadow
-            // Cover maximum zoom-out (1450 mm) plus the full table radius without
+            // Cover maximum zoom-out plus the full table radius without
             // stretching depth precision all the way to the sky dome clip plane.
-            shadowMapFar: 2200
+            shadowMapFar: 1600
             // Grazing light needs more depth offset across the filter footprint.
             shadowBias: 0.84 / Math.max(0.2, Math.sin(-eulerRotation.x * Math.PI / 180))
         }
@@ -1066,8 +1074,10 @@ Item {
                 return
             sceneRoot.openingIntroActive = false
             const factor = wheel.angleDelta.y > 0 ? 0.88 : 1.14
-            const next = sceneRoot.zoom * factor * sceneRoot.presetDistance
-            sceneRoot.zoom = Math.max(70, Math.min(1450, next)) / sceneRoot.presetDistance
+            const current = Math.max(70, Math.min(sceneRoot.maxDistance,
+                                                  sceneRoot.zoom * sceneRoot.presetDistance))
+            const next = current * factor
+            sceneRoot.zoom = Math.max(70, Math.min(sceneRoot.maxDistance, next)) / sceneRoot.presetDistance
         }
     }
 }

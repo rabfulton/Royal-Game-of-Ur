@@ -4,7 +4,6 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import resample_poly
 
 RATE = 48000
 MUSIC = Path(__file__).resolve().parents[1] / "assets/music"
@@ -52,15 +51,6 @@ def main():
     victory[:2400] *= np.linspace(0, 1, 2400)[:, None]
     victory[-2400:] *= np.linspace(1, 0, 2400)[:, None]
     write("victory", victory)
-
-    # The last four exposed lyre notes, heard an octave higher and twice
-    # as fast. Keep their natural decay clear of the tabletop clatter.
-    rake = resample_poly(
-        stereo[round(97.06 * RATE) : round(100.36 * RATE)], 1, 2, axis=0
-    )
-    rake[:720] *= np.linspace(0, 1, 720)[:, None]
-    rake[-9600:] *= np.linspace(1, 0, 9600)[:, None]
-    write("cast", rake * 0.56)
 
 
 if __name__ == "__main__":

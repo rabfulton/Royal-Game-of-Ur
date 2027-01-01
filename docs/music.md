@@ -2,7 +2,7 @@
 
 The music comes from a single Sound performance, preserved in `assets/music/The-Twenty-Squares.wav`. The lyre is inspired by the [instruments excavated at Ur](https://collections.penn.museum/collections/object/42298). The melody, tuning and arrangement are modern interpretations.
 
-The title has a music toggle. In a match, choose **Settings → Music → Off, Soft or Full**. The dice flourish follows the music level. The separate effects switch controls the physical clatter and counters.
+The title has a music toggle. In a match, choose **Settings → Music → Off, Soft or Full**. The separate effects switch controls the physical clatter and counters.
 
 | File | Length | Behaviour |
 | --- | ---: | --- |
@@ -11,7 +11,6 @@ The title has a music toggle. In a match, choose **Settings → Music → Off, S
 | crossing.wav | 24 s | Interlocking strings and pipe enter when the first piece comes home or turn 14 begins, whichever comes first. |
 | homeward.wav | 18 s | A quicker pattern over the same pulse when either side has scored five pieces. |
 | victory.wav | 12.15 s | One flourish at match completion, then the opening phrase returns and decays into the courtyard. |
-| cast.wav | 1.65 s | The last exposed lyre figure played an octave higher. Overlays the score at release. Rapid rerolls let the previous pluck finish. |
 
 ## Playback
 
@@ -19,9 +18,9 @@ Use the stereo 48 kHz PCM16 WAVs for sample-accurate playback. The four loops sh
 
 ## Rebuilding the audio
 
-The game embeds the six edited clips. Building from the supplied files requires no audio tools. To re-cut them, run `python3 tools/cut_score.py` with NumPy and SciPy installed. This overwrites only the six edited WAVs.
+The game embeds the five edited clips. Building from the supplied files requires no audio tools. To re-cut them, run `python3 tools/cut_score.py` with NumPy installed. This overwrites only the five edited WAVs.
 
-To hear the music transitions in a condensed match, render the same score mixer offline on Linux. The preview includes two casts and omits the tabletop effects.
+To hear the music transitions in a condensed match, render the same score mixer offline on Linux. The preview omits the tabletop effects.
 
 ```sh
 mkdir -p build/music
