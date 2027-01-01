@@ -7,7 +7,7 @@ Race seven counters across a 3D reconstruction of the Royal Game of Ur, supporti
 - Switch between **Finkel rules** (4 dice, 14 squares, safe central flower) and **Masters rules** (3 dice where all blank counts as 4, 16 squares, unsafe flowers).
 - Play locally with two players or face the computer at four difficulty levels.
 - Preview moves, ask for tactical advice and resume saved matches independently for each ruleset.
-- Choose from five settings and three camera views, with optional reduced motion.
+- Choose from five settings and three camera views, with an optional dice follow camera.
 
 ## Install
 

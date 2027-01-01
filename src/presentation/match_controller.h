@@ -97,7 +97,6 @@ class MatchController : public QObject
     Q_PROPERTY(int graphicsQuality READ graphicsQuality WRITE setGraphicsQuality NOTIFY settingsChanged)
     Q_PROPERTY(bool detailedBoardMesh READ detailedBoardMesh WRITE setDetailedBoardMesh NOTIFY settingsChanged)
     Q_PROPERTY(bool weatheredBoard READ weatheredBoard WRITE setWeatheredBoard NOTIFY settingsChanged)
-    Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY settingsChanged)
     Q_PROPERTY(bool soundMuted READ soundMuted WRITE setSoundMuted NOTIFY settingsChanged)
     Q_PROPERTY(float musicVolume READ musicVolume WRITE setMusicVolume NOTIFY settingsChanged)
     Q_PROPERTY(float effectsVolume READ effectsVolume WRITE setEffectsVolume NOTIFY settingsChanged)
@@ -191,7 +190,6 @@ public:
     int graphicsQuality() const { return m_graphicsQuality; }
     bool detailedBoardMesh() const { return m_detailedBoardMesh; }
     bool weatheredBoard() const { return m_weatheredBoard; }
-    bool reducedMotion() const { return m_reducedMotion; }
     bool soundMuted() const { return m_sound.muted(); }
     float musicVolume() const { return m_sound.musicVolume(); }
     void setMusicVolume(float volume);
@@ -206,7 +204,6 @@ public:
     void setGraphicsQuality(int quality);
     void setDetailedBoardMesh(bool enabled);
     void setWeatheredBoard(bool enabled);
-    void setReducedMotion(bool enabled);
     void setSoundMuted(bool muted);
     void setEffectsVolume(float vol);
     void setFlipBoardTwoPlayer(bool enabled);
@@ -357,12 +354,11 @@ private:
     bool m_vsComputer{true};
     ur::Side m_humanSide{ur::Side::lower};
     ur::ai::Difficulty m_difficulty{ur::ai::Difficulty::Apprentice};
-    int m_diceCameraMode{DiceCamEveryRoll};
+    int m_diceCameraMode{DiceCamOff};
     int m_environmentSetting{EnvLamplitRoom};
     int m_graphicsQuality{1};
     bool m_detailedBoardMesh{false};
     bool m_weatheredBoard{true};
-    bool m_reducedMotion{true};
     bool m_flipBoardTwoPlayer{true};
     bool m_showRouteHints{true};
 

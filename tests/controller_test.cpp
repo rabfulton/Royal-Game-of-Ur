@@ -267,12 +267,11 @@ void test_persisted_settings()
         MatchController ctrl;
         ctrl.setSaveDirectory(tempDir.path());
         ctrl.setDifficulty(3);
-        ctrl.setDiceCameraMode(MatchController::DiceCamOff);
+        ctrl.setDiceCameraMode(MatchController::DiceCamEveryRoll);
         ctrl.setEnvironmentSetting(MatchController::EnvCourtyardUr);
         ctrl.setGraphicsQuality(2);
         ctrl.setDetailedBoardMesh(true);
         ctrl.setWeatheredBoard(false);
-        ctrl.setReducedMotion(false);
         ctrl.setSoundMuted(true);
         ctrl.setMusicVolume(0.85f);
         ctrl.setEffectsVolume(0.35f);
@@ -284,12 +283,11 @@ void test_persisted_settings()
     MatchController reloaded;
     reloaded.setSaveDirectory(tempDir.path());
     check(reloaded.difficulty() == 3, "Persisted difficulty restored");
-    check(reloaded.diceCameraMode() == MatchController::DiceCamOff, "Persisted dice camera mode restored");
+    check(reloaded.diceCameraMode() == MatchController::DiceCamEveryRoll, "Persisted dice camera mode restored");
     check(reloaded.environmentSetting() == MatchController::EnvCourtyardUr, "Persisted environment restored");
     check(reloaded.graphicsQuality() == 2, "Persisted graphics quality restored");
     check(reloaded.detailedBoardMesh(), "Persisted board mesh detail restored");
     check(!reloaded.weatheredBoard(), "Persisted board finish restored");
-    check(!reloaded.reducedMotion(), "Persisted reduced motion restored");
     check(reloaded.soundMuted(), "Persisted mute state restored");
     check(std::abs(reloaded.musicVolume() - 0.85f) < 0.01f, "Persisted music volume restored");
     check(std::abs(reloaded.effectsVolume() - 0.35f) < 0.01f, "Persisted effects volume restored");
@@ -297,24 +295,24 @@ void test_persisted_settings()
     check(!reloaded.showRouteHints(), "Persisted route hints setting restored");
     check(reloaded.fastMoves(), "Persisted fast moves setting restored");
 
-    // Verify reduced motion keeps the camera fixed AND preserves natural 2.45 s dice physics.
-    reloaded.setReducedMotion(true);
+    // Verify DiceCamOff keeps the camera fixed AND preserves natural 2.45 s dice physics.
+    reloaded.setDiceCameraMode(MatchController::DiceCamOff);
     reloaded.startTwoPlayers();
     reloaded.rollDice();
     check(reloaded.isRolling() && !reloaded.cinematicCameraActive(),
-          "Reduced motion disables cinematic camera during a throw");
+          "DiceCamOff disables cinematic camera during a throw");
     for (int i = 0; i < 60; ++i)
         reloaded.stepDiceFrame(1.0f / 60);
     check(reloaded.isRolling() && std::abs(reloaded.diceAnimProgress() - 1.0f / 2.45f) < 0.001f,
-          "Reduced motion keeps natural 2.45s dice throw speed instead of rushing");
+          "DiceCamOff keeps natural 2.45s dice throw speed instead of rushing");
     reloaded.skipDiceAnimation();
 
-    // Verify DiceCamOff keeps cinematic camera disabled even when reduced motion is off.
-    reloaded.setReducedMotion(false);
+    // Verify DiceCamEveryRoll enables cinematic camera following during a throw.
+    reloaded.setDiceCameraMode(MatchController::DiceCamEveryRoll);
     reloaded.startTwoPlayers();
     reloaded.rollDice();
-    check(reloaded.isRolling() && !reloaded.cinematicCameraActive(),
-          "DiceCamOff disables cinematic camera following during a throw");
+    check(reloaded.isRolling() && reloaded.cinematicCameraActive(),
+          "DiceCamEveryRoll enables cinematic camera following during a throw");
     reloaded.skipDiceAnimation();
 }
 
@@ -325,7 +323,7 @@ void test_dice_frame_pacing()
     for (int fps : {10, 16, 24, 30, 60, 144}) {
         MatchController ctrl;
         ctrl.setSaveDirectory(tempDir.path());
-        ctrl.setReducedMotion(false);
+        ctrl.setDiceCameraMode(MatchController::DiceCamEveryRoll);
         ctrl.startTwoPlayers();
         ctrl.rollDice();
         const int total = ctrl.lastRollTotal();
@@ -521,22 +519,9 @@ void test_route_and_input()
     ctrl.confirmSelectedMove();
     ctrl.stepMoveFrame(0.300f);
     check(position(ctrl, 6) == ctrl.squareWorldPos(0, 1), "Resumed counter turns onto square five");
-    ctrl.setReducedMotion(true);
-    check(ctrl.moveAnimating() && position(ctrl, 6) == ctrl.squareWorldPos(0, 1),
-          "Enabling reduced motion keeps an in-flight counter move animating");
     ctrl.stepMoveFrame(0.70f);
     check(!ctrl.moveAnimating() && position(ctrl, 6) == ctrl.squareWorldPos(3, 1),
-          "In-flight move finishes normally under reduced motion");
-    saveScenario(dir, rec);
-    ctrl.resumeSavedMatch();
-    ctrl.selectOrigin(4);
-    ctrl.confirmSelectedMove();
-    check(ctrl.moveAnimating() && ctrl.captureOffset().isNull(),
-          "Reduced motion still animates counter moves while keeping the camera steady");
-    ctrl.stepMoveFrame(1.0f);
-    check(!ctrl.moveAnimating() && ctrl.canRoll() && ctrl.captureOffset().isNull(),
-          "Animated move under reduced motion completes cleanly");
-    ctrl.setReducedMotion(false);
+          "Resumed move finishes normally");
     ctrl.setFastMoves(true);
     saveScenario(dir, rec);
     ctrl.resumeSavedMatch();
@@ -661,7 +646,6 @@ void test_capture_clicking_opponent_counter()
 
     MatchController ctrl;
     ctrl.setSaveDirectory(tempDir.path());
-    ctrl.setReducedMotion(false);
     ctrl.resumeSavedMatch();
 
     check(ctrl.phase() == static_cast<int>(ur::Phase::AwaitingMove), "Resumed into capture position");

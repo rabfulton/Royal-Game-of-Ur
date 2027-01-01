@@ -124,7 +124,7 @@ MatchController::MatchController(QObject *parent)
     loadSettings();
     if (qEnvironmentVariableIsSet("UR_SMOKE_TEST")) {
         m_graphicsQuality = 0;
-        m_reducedMotion = true;
+        m_diceCameraMode = DiceCamOff;
         m_environmentSetting = EnvCourtyardUr;
     }
     m_counters.setExitStep(m_rules.exit_step());
@@ -487,19 +487,6 @@ void MatchController::setFastMoves(bool enabled)
     emit settingsChanged();
 }
 
-void MatchController::setReducedMotion(bool enabled)
-{
-    if (m_reducedMotion == enabled)
-        return;
-    m_reducedMotion = enabled;
-    if (enabled && !m_captureOffset.isNull()) {
-        m_captureOffset = {};
-        emit captureOffsetChanged();
-    }
-    saveSettings();
-    emit settingsChanged();
-}
-
 void MatchController::setFlipBoardTwoPlayer(bool enabled)
 {
     if (m_flipBoardTwoPlayer == enabled)
@@ -786,14 +773,13 @@ void MatchController::rollDice()
     m_sound.playDiceToss(sim.cluster_center(0.0f).x());
 
     const bool computerRoll = m_vsComputer && roller != m_humanSide;
-    const bool wantCinematic = !m_reducedMotion && !computerRoll
+    const bool wantCinematic = !computerRoll
         && (m_diceCameraMode == DiceCamEveryRoll
             || (m_diceCameraMode == DiceCamFirstRoll && m_rollsInMatch == 1));
 
     m_isRolling = true;
     m_cinematicActive = wantCinematic;
     // Luxurious, readable stone-weight throw: 3.45s VSync golf-orbit shot, 2.45s fixed camera.
-    // Reduced motion keeps the camera fixed without speeding up the dice physics.
     m_diceAnimDurationSec = wantCinematic ? 3.45f : 2.45f;
     m_diceElapsedSec = 0.0f;
     updateDicePoses(0.0f, 0.0f);
@@ -1291,7 +1277,7 @@ void MatchController::stepMoveFrame(float dtSeconds)
             m_sound.playCounterKnock(victim.position.x());
         if (crossed(track.returnMs()))
             m_sound.playCounterReturn(victim.position.x());
-        const auto offset = m_reducedMotion ? QVector3D() : track.impulse(now);
+        const auto offset = track.impulse(now);
         if (offset != m_captureOffset) {
             m_captureOffset = offset;
             emit captureOffsetChanged();
@@ -1537,13 +1523,14 @@ void MatchController::loadSettings()
         std::clamp(store->value(QStringLiteral("difficulty"),
                                 static_cast<int>(ur::ai::Difficulty::Apprentice)).toInt(), 0, 3));
     m_diceCameraMode = std::clamp(store->value(QStringLiteral("diceCameraMode"),
-                                               static_cast<int>(DiceCamEveryRoll)).toInt(), 0, 2);
+                                               static_cast<int>(DiceCamOff)).toInt(), 0, 2);
+    if (store->value(QStringLiteral("reducedMotion"), false).toBool())
+        m_diceCameraMode = DiceCamOff;
     m_environmentSetting = std::clamp(store->value(QStringLiteral("environmentSetting"),
                                                    static_cast<int>(EnvLamplitRoom)).toInt(), 0, 4);
     m_graphicsQuality = std::clamp(store->value(QStringLiteral("graphicsQuality"), 1).toInt(), 0, 2);
     m_detailedBoardMesh = store->value(QStringLiteral("detailedBoardMesh"), false).toBool();
     m_weatheredBoard = store->value(QStringLiteral("weatheredBoard"), true).toBool();
-    m_reducedMotion = store->value(QStringLiteral("reducedMotion"), true).toBool();
     m_sound.setMuted(store->value(QStringLiteral("soundMuted"), false).toBool());
     m_sound.setMusicVolume(
         std::clamp(store->value(QStringLiteral("musicVolume"), 0.45f).toFloat(), 0.0f, 1.0f));
@@ -1571,7 +1558,7 @@ void MatchController::saveSettings() const
     store->setValue(QStringLiteral("graphicsQuality"), m_graphicsQuality);
     store->setValue(QStringLiteral("detailedBoardMesh"), m_detailedBoardMesh);
     store->setValue(QStringLiteral("weatheredBoard"), m_weatheredBoard);
-    store->setValue(QStringLiteral("reducedMotion"), m_reducedMotion);
+    store->remove(QStringLiteral("reducedMotion"));
     store->setValue(QStringLiteral("soundMuted"), m_sound.muted());
     store->setValue(QStringLiteral("musicVolume"), m_sound.musicVolume());
     store->setValue(QStringLiteral("effectsVolume"), m_sound.effectsVolume());

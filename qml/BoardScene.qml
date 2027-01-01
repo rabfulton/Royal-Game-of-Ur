@@ -21,6 +21,7 @@ Item {
     // "table", "overhead", "inspect"
     property string cameraPreset: "table"
     property bool openingIntroActive: true
+    property bool staticCapture: false
 
     // Fit the two reserve rows between the HUD bars, using the extra room on larger displays.
     // A 38 degree vertical field of view needs about 400 mm of distance for the
@@ -93,7 +94,7 @@ Item {
     readonly property vector3d viewFocus: rotateAroundBoard(orbitFocus, flipYawOffset)
 
     // Interpolate the orbit parameters to keep the camera clear of the board during a half-turn.
-    readonly property bool animateCamera: !match.reducedMotion && !dragHandler.dragging
+    readonly property bool animateCamera: !staticCapture && !dragHandler.dragging
                                            && !match.cinematicCameraActive && !titleReelActive
     function finishCameraMotion() {
         turn.stop()
@@ -120,7 +121,7 @@ Item {
     // Five curated slow-gliding shots of the board, inlays, dice, and courtyard,
     // framed to the right of the title menu card with soft documentary fades.
     // =========================================================================
-    readonly property bool titleReelActive: match.inTitleScreen && !match.reducedMotion
+    readonly property bool titleReelActive: match.inTitleScreen && !staticCapture
     property real titleReelTime: 0.0
     readonly property real titleShotDuration: 7.5
     readonly property int titleShotCount: 5
@@ -269,7 +270,7 @@ Item {
         victoryOpacity = 0
         if (finished) {
             finishCameraMotion()
-            if (match.reducedMotion)
+            if (staticCapture)
                 victoryOpacity = 1
             else
                 finale.start()
@@ -277,15 +278,8 @@ Item {
     }
     function skipVictory() {
         finale.stop()
-        victoryProgress = match.reducedMotion ? 0 : 1
+        victoryProgress = staticCapture ? 0 : 1
         victoryOpacity = 1
-    }
-    Connections {
-        target: sceneRoot.match
-        function onSettingsChanged() {
-            if (sceneRoot.finished && sceneRoot.match.reducedMotion)
-                sceneRoot.skipVictory()
-        }
     }
     SequentialAnimation {
         id: finale
@@ -607,7 +601,7 @@ Item {
         // Weathered ancient cedar table + foreground setting props.
         MesopotamiaBackdrop {
             preset: sceneRoot.environmentPreset
-            reducedMotion: sceneRoot.match.reducedMotion
+            staticCapture: sceneRoot.staticCapture
             highRelief: sceneRoot.highQuality
             lowQuality: sceneRoot.lowQuality
             lightExposure: sceneRoot.lightExposure
@@ -727,7 +721,7 @@ Item {
 
             property real shimmer: 1
             SequentialAnimation on shimmer {
-                running: beacon.chosen && !sceneRoot.match.reducedMotion
+                running: beacon.chosen && !sceneRoot.staticCapture
                 loops: Animation.Infinite
                 NumberAnimation { from: 1; to: 0.78; duration: 780; easing.type: Easing.InOutSine }
                 NumberAnimation { from: 0.78; to: 1; duration: 780; easing.type: Easing.InOutSine }
@@ -737,7 +731,7 @@ Item {
                 objectName: beacon.bearingOff ? "exit:" + sceneRoot.match.activeSide : "dest"
                 motif: beacon.bearingOff ? "Exit" : beacon.capture ? "Capture" : beacon.rosette ? "Rosette" : "Ring"
                 pickable: beacon.chosen
-                opacity: !beacon.chosen ? 0.58 : sceneRoot.match.reducedMotion ? 1 : beacon.shimmer
+                opacity: !beacon.chosen ? 0.58 : sceneRoot.staticCapture ? 1 : beacon.shimmer
                 y: 0.55
             }
         }
@@ -829,13 +823,13 @@ Item {
 
                 property real auraReveal: showScoreEffect ? 1.0 : 0.0
                 Behavior on auraReveal {
-                    enabled: !sceneRoot.match.reducedMotion
+                    enabled: !sceneRoot.staticCapture
                     NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
                 }
 
                 property real auraBreath: 1.0
                 SequentialAnimation on auraBreath {
-                    running: dieNode.showScoreEffect && !sceneRoot.match.reducedMotion
+                    running: dieNode.showScoreEffect && !sceneRoot.staticCapture
                     loops: Animation.Infinite
                     NumberAnimation { from: 0.96; to: 1.08; duration: 1100; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 1.08; to: 0.96; duration: 1100; easing.type: Easing.InOutSine }
@@ -843,7 +837,7 @@ Item {
 
                 property real auraSpin: 0.0
                 NumberAnimation on auraSpin {
-                    running: dieNode.showScoreEffect && !sceneRoot.match.reducedMotion
+                    running: dieNode.showScoreEffect && !sceneRoot.staticCapture
                     loops: Animation.Infinite
                     from: 0; to: 360; duration: 16000
                 }

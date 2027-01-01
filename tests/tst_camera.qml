@@ -48,7 +48,7 @@ TestCase {
         verify(!spring.running)
     }
 
-    function test_reducedMotion() {
+    function test_instantSnap() {
         spring.target = 60
         spring.advance(0.05)
         spring.enabled = false

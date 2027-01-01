@@ -293,13 +293,6 @@ Item {
             }
 
             ToggleRow {
-                width: parent.width
-                label: qsTr("Reduced motion (fixed camera)")
-                checked: hudRoot.match.reducedMotion
-                onToggled: hudRoot.match.reducedMotion = !hudRoot.match.reducedMotion
-            }
-
-            ToggleRow {
                 visible: !hudRoot.match.vsComputer
                 width: parent.width
                 label: qsTr("Rotate board between players")

@@ -43,7 +43,7 @@ int benchmark(QQuickWindow *window, const QSize &pixels, const QString &quality)
     if (!controller || !saves.isValid())
         return 1;
     controller->setSaveDirectory(saves.path());
-    controller->setReducedMotion(false);
+    window->setProperty("staticCapture", false);
     controller->setFlipBoardTwoPlayer(false);
     for (const auto mode : {MatchController::DiceCamOff, MatchController::DiceCamEveryRoll}) {
         controller->setDiceCameraMode(mode);

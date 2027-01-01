@@ -8,7 +8,7 @@ Node {
     id: envRoot
 
     required property var preset
-    required property bool reducedMotion
+    required property bool staticCapture
     property bool highRelief: true
     property bool lowQuality: false
     property real lightExposure: 1.0
@@ -239,8 +239,8 @@ Node {
         Model {
             geometry: SetGeometry { asset: "Flame" }
             position: Qt.vector3d(34, 24, 0)
-            scale.y: envRoot.reducedMotion ? 1 : lamp.flicker
-            eulerRotation.z: envRoot.reducedMotion ? 0 : Math.sin(lamp.time * 6.3) * 4
+            scale.y: envRoot.staticCapture ? 1 : lamp.flicker
+            eulerRotation.z: envRoot.staticCapture ? 0 : Math.sin(lamp.time * 6.3) * 4
             castsShadows: false
             materials: PrincipledMaterial {
                 lighting: PrincipledMaterial.NoLighting
@@ -263,7 +263,7 @@ Node {
                                              + 0.014 * Math.sin(time * 25.4)
             color: envRoot.preset.lampColor ?? "white"
             brightness: (envRoot.preset.lampPower ?? 0) * envRoot.lightExposure
-                        * (envRoot.reducedMotion ? 1 : flicker)
+                        * (envRoot.staticCapture ? 1 : flicker)
             quadraticFade: envRoot.preset.lampFalloff ?? 0
             castsShadow: true
             shadowMapFar: 900
@@ -274,7 +274,7 @@ Node {
             pcfFactor: 0.6
 
             FrameAnimation {
-                running: envRoot.isLamplit && !envRoot.reducedMotion
+                running: envRoot.isLamplit && !envRoot.staticCapture
                 onTriggered: lamp.time += Math.min(frameTime, 0.08)
             }
         }
