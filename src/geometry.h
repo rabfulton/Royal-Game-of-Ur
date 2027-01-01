@@ -7,11 +7,14 @@ class SetGeometry : public QQuick3DGeometry
 {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(QString asset WRITE setAsset READ asset REQUIRED FINAL)
+    Q_PROPERTY(QString asset WRITE setAsset READ asset NOTIFY assetChanged FINAL)
 
 public:
     QString asset() const { return m_asset; }
     void setAsset(const QString &name);
+
+signals:
+    void assetChanged();
 
 private:
     QString m_asset;

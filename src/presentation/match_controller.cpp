@@ -116,6 +116,7 @@ MatchController::MatchController(QObject *parent)
     if (qEnvironmentVariableIsSet("UR_SMOKE_TEST")) {
         m_graphicsQuality = 0;
         m_reducedMotion = true;
+        m_environmentSetting = EnvCourtyardUr;
     }
     m_pos = ur::initial_position(ur::Side::lower, m_rules);
     m_lastRoll = ur::DiceRoll::from_pattern(0b0101); // Preview pose: 2 marked, 2 unmarked.

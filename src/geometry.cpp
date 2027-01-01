@@ -10,11 +10,18 @@
 
 void SetGeometry::setAsset(const QString &name)
 {
+    if (name == m_asset)
+        return;
+    m_asset = name;
+    if (name.isEmpty()) {
+        clear();
+        emit assetChanged();
+        return;
+    }
     QFile file(":/models/" + name + ".bin");
     if (!file.open(QIODevice::ReadOnly))
         qFatal("Missing bundled mesh %s", qPrintable(name));
 
-    m_asset = name;
     QDataStream input(&file);
     input.setByteOrder(QDataStream::LittleEndian);
     input.setFloatingPointPrecision(QDataStream::SinglePrecision);
@@ -45,6 +52,7 @@ void SetGeometry::setAsset(const QString &name)
     if (input.status() != QDataStream::Ok || vertexData().size() != bytes
         || indexData().size() != offset * 4 || !offset)
         qFatal("Incomplete mesh %s", qPrintable(name));
+    emit assetChanged();
 }
 
 BoardShadowGeometry::BoardShadowGeometry(QQuick3DObject *parent)

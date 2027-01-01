@@ -230,7 +230,17 @@ Item {
         target: sceneRoot.match
         function onRollingChanged() { sceneRoot.syncUserAnchor() }
     }
-    Component.onCompleted: syncUserAnchor()
+    property SceneEnvironment highEnvironment: null
+    function ensureHighEnvironment() {
+        if (highQuality && !highEnvironment)
+            highEnvironment = highEnvComponent.createObject(sceneRoot) as SceneEnvironment
+    }
+    onHighQualityChanged: ensureHighEnvironment()
+
+    Component.onCompleted: {
+        ensureHighEnvironment()
+        syncUserAnchor()
+    }
 
     // Leave room for the result panel to the left of the three home stacks.
     readonly property bool finished: match.winnerSide >= 0 && !match.inTitleScreen
@@ -387,52 +397,55 @@ Item {
         tonemapMode: SceneEnvironment.TonemapModeAces
     }
 
-    ExtendedSceneEnvironment {
-        id: highEnvironment
-        backgroundMode: SceneEnvironment.Color
-        clearColor: "#1b1816"
-        lightProbe: lightProbeTex
-        probeExposure: sceneRoot.environmentPreset.probeExposure
-        antialiasingMode: SceneEnvironment.MSAA
-        antialiasingQuality: SceneEnvironment.High
-        specularAAEnabled: true
-        aoEnabled: true
-        aoDistance: 12
-        aoStrength: 46
-        aoBias: 0.35
-        aoSoftness: 50
-        aoSampleRate: 3
-        aoDither: true
+    Component {
+        id: highEnvComponent
+        ExtendedSceneEnvironment {
+            backgroundMode: SceneEnvironment.Color
+            clearColor: "#1b1816"
+            lightProbe: lightProbeTex
+            probeExposure: sceneRoot.environmentPreset.probeExposure
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.High
+            specularAAEnabled: true
+            aoEnabled: true
+            aoDistance: 12
+            aoStrength: 46
+            aoBias: 0.35
+            aoSoftness: 50
+            aoSampleRate: 3
+            aoDither: true
 
-        exposure: sceneRoot.environmentPreset.exposure
-        whitePoint: sceneRoot.environmentPreset.whitePoint
-        colorAdjustmentsEnabled: true
-        adjustmentSaturation: sceneRoot.environmentPreset.saturation
-        vignetteEnabled: true
-        vignetteColor: "#180f0a"
-        vignetteStrength: 16.0
-        vignetteRadius: 0.095
+            exposure: sceneRoot.environmentPreset.exposure
+            whitePoint: sceneRoot.environmentPreset.whitePoint
+            colorAdjustmentsEnabled: true
+            adjustmentSaturation: sceneRoot.environmentPreset.saturation
+            vignetteEnabled: true
+            vignetteColor: "#180f0a"
+            vignetteStrength: 16.0
+            vignetteRadius: 0.095
 
-        glowEnabled: true
-        glowHDRMinimumValue: 2.0
-        glowIntensity: 0.14
-        glowBlendMode: ExtendedSceneEnvironment.Screen
+            glowEnabled: true
+            glowHDRMinimumValue: 2.0
+            glowIntensity: 0.14
+            glowBlendMode: ExtendedSceneEnvironment.Screen
 
-        // Keep the playing surface sharp through normal turns and overhead views.
-        depthOfFieldEnabled: sceneRoot.titleReelActive
-                             || sceneRoot.match.cinematicCameraActive
-                             || sceneRoot.cameraPreset === "inspect"
-        depthOfFieldFocusDistance: sceneRoot.finalCamPos.minus(sceneRoot.finalCamTarget).length()
-        depthOfFieldFocusRange: sceneRoot.match.cinematicCameraActive ? 85 : 155
-        depthOfFieldBlurAmount: 2.5
-        tonemapMode: SceneEnvironment.TonemapModeAces
+            // Keep the playing surface sharp through normal turns and overhead views.
+            depthOfFieldEnabled: sceneRoot.titleReelActive
+                                 || sceneRoot.match.cinematicCameraActive
+                                 || sceneRoot.cameraPreset === "inspect"
+            depthOfFieldFocusDistance: sceneRoot.finalCamPos.minus(sceneRoot.finalCamTarget).length()
+            depthOfFieldFocusRange: sceneRoot.match.cinematicCameraActive ? 85 : 155
+            depthOfFieldBlurAmount: 2.5
+            tonemapMode: SceneEnvironment.TonemapModeAces
+        }
     }
 
     View3D {
         id: view3d
         anchors.fill: parent
         camera: mainCamera
-        environment: sceneRoot.highQuality ? highEnvironment : fastEnvironment
+        environment: (sceneRoot.highQuality && sceneRoot.highEnvironment)
+                     ? sceneRoot.highEnvironment : fastEnvironment
 
         PerspectiveCamera {
             id: mainCamera
@@ -483,7 +496,7 @@ Item {
         }
 
         // Shared geometries and PBR inlay materials (crisp relief on board inlays, steady low shimmer on dice).
-        SetGeometry { id: boardGeo; asset: "Board" }
+        SetGeometry { id: boardGeo; asset: sceneRoot.match.detailedBoardMesh ? "Board" : "" }
         SetGeometry { id: boardLiteGeo; asset: "BoardLite" }
         SetGeometry { id: dieGeo; asset: "Die" }
         SetGeometry { id: counterGeo; asset: "Counter" }

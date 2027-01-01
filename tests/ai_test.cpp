@@ -80,6 +80,36 @@ void test_tactical_puzzles()
         check(d.best_move.has_value() && d.best_move->from == 10 && d.best_move->captures,
               "Apprentice captures advanced opponent on 12");
     }
+
+    // Puzzle 4: Master holds the central safe rosette (8) while opponent has pieces behind it,
+    // using a safe start-lane waiting move instead of abandoning square 8.
+    {
+        auto pos = ur::starting_position(ur::Side::lower);
+        pos.reserve = {5, 4};
+        pos.set_piece(ur::Side::lower, 8, true);
+        pos.set_piece(ur::Side::lower, 2, true); // Roll 2 -> hits rosette 4!
+        pos.set_piece(ur::Side::upper, 6, true); // Threatening to take 8 on a 2 if vacated!
+        pos.set_piece(ur::Side::upper, 5, true);
+        auto r = ur::apply_roll(pos, ur::DiceRoll::from_pattern(3)); // roll 2
+        auto d = ur::ai::choose_move(r.next, {ur::ai::Difficulty::Master, std::chrono::milliseconds(120), 1});
+        check(d.best_move.has_value() && d.best_move->from != 8,
+              "Master holds central rosette 8 while opponent threatens behind it");
+    }
+
+    // Puzzle 5: Escape an immediate 2-pip capture threat on an advanced shared piece
+    // rather than making a passive start-lane move.
+    {
+        auto pos = ur::starting_position(ur::Side::lower);
+        pos.reserve = {4, 4};
+        pos.set_piece(ur::Side::lower, 11, true); // Threatened by upper on 9 (2 = 6/16) and 10 (1 = 4/16)!
+        pos.set_piece(ur::Side::lower, 1, true);
+        pos.set_piece(ur::Side::upper, 9, true);
+        pos.set_piece(ur::Side::upper, 10, true);
+        auto r = ur::apply_roll(pos, ur::DiceRoll::from_pattern(3)); // roll 2: 11->13 escapes safely!
+        auto d = ur::ai::choose_move(r.next, {ur::ai::Difficulty::Master, std::chrono::milliseconds(120), 1});
+        check(d.best_move.has_value() && d.best_move->from == 11 && d.best_move->to == 13,
+              "Master escapes threatened advanced piece on 11 into safe exit lane 13");
+    }
 }
 
 void test_strength_benchmark()
