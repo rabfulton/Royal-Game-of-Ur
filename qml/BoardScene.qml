@@ -575,7 +575,7 @@ Item {
         PrincipledMaterial { id: matBitumen; baseColor: "#241917"; roughness: 0.68 }
         PrincipledMaterial { id: matInk; baseColor: "#211615"; roughness: 0.70 }
 
-        // Baked 2048x1024 PBR atlas for the 30-triangle BoardLite mesh (1 draw call).
+        // Baked 2048x1024 PBR atlas for the BoardLite mesh (1 draw call).
         PrincipledMaterial {
             id: matBoardLite
             baseColorMap: Texture {
@@ -645,7 +645,7 @@ Item {
         }
 
         // The reconstructed British Museum Ur board (1928,1009.378): switchable between
-        // the 30-triangle baked PBR hull (fast on integrated GPUs) and the full carved 3D mesh.
+        // the lightweight baked PBR hull (fast on integrated GPUs) and the full carved 3D mesh.
         Model {
             visible: sceneRoot.match.detailedBoardMesh
             geometry: boardGeo

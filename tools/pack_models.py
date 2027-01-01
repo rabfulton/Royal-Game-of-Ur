@@ -225,7 +225,7 @@ def pack(path, output, materials):
 
 
 def pack_board_lite(output):
-    """Build the 30-triangle BoardLite.bin matching tools/bake_board_lite.py's 2048x1024 atlas."""
+    """Build BoardLite.bin matching tools/bake_board_lite.py's 2048x1024 atlas."""
     atlas_w, atlas_h = 2048.0, 1024.0
     top_x0, top_y0, top_w, top_h = 8.0, 8.0, 2032.0, 742.0
     side_row_h = 106.0
@@ -250,7 +250,7 @@ def pack_board_lite(output):
     indices = bytearray()
     vcount = 0
 
-    def add_quad(pts, uvs, normal, tangent):
+    def add_face(pts, uvs, normal, tangent, triangles=(0, 1, 2, 0, 2, 3)):
         nonlocal vcount
         bx = normal[1] * tangent[2] - normal[2] * tangent[1]
         by = normal[2] * tangent[0] - normal[0] * tangent[2]
@@ -260,49 +260,78 @@ def pack_board_lite(output):
         base = vcount
         for pos, uv in zip(pts, uvs, strict=True):
             vertices.extend(struct.pack("<14f", *pos, *normal, *uv, *tangent, *binormal))
-        vcount += 4
-        indices.extend(struct.pack("<6I", base, base + 1, base + 2, base, base + 2, base + 3))
+        vcount += len(pts)
+        indices.extend(struct.pack(f"<{len(triangles)}I", *(base + i for i in triangles)))
 
     def top_uv(x, z):
         sx = top_x0 + (x + 150.5) / 301.0 * top_w
         sy = top_y0 + (z + 55.0) / 110.0 * top_h
         return (sx / atlas_w, 1.0 - sy / atlas_h)
 
-    # Top H-shape surface (3 quads = 6 triangles), outward normal +Y, tangent +X.
-    for x0, x1, z0, z1 in (
-        (-150.5, -0.5, -55.0, 55.0),
-        (-0.5, 71.5, -28.5, 28.5),
-        (71.5, 150.5, -55.0, 55.0),
-    ):
-        pts = [(x0, 24.0, z1), (x1, 24.0, z1), (x1, 24.0, z0), (x0, 24.0, z0)]
-        uvs = [top_uv(x0, z1), top_uv(x1, z1), top_uv(x1, z0), top_uv(x0, z0)]
-        add_quad(pts, uvs, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0))
-
-    # 12 perimeter side walls (24 triangles), matching bake_board_lite.py's two strip rows.
+    # The baked top includes a dark channel outside the shell stringing.
+    # On a flat hull this becomes a second outline. Join the face to the
+    # walls with one continuous mitred rim, including both bridge returns.
+    rim = 2.2  # mm from the silhouette to the lapis grid and bridge tiles
+    bevel = 0.24
+    lip_bottom = 23.0
     edges = []
     n = len(outline_xz)
-    for i in range(n):
-        p0, p1 = outline_xz[i], outline_xz[(i + 1) % n]
-        edges.append((p0, p1, math.hypot(p1[0] - p0[0], p1[1] - p0[1])))
+    for i, (x, z) in enumerate(outline_xz):
+        x1, z1 = outline_xz[(i + 1) % n]
+        length = math.hypot(x1 - x, z1 - z)
+        tx, tz = (x1 - x) / length, (z1 - z) / length
+        edges.append((i, length, (tx, 0.0, tz), (-tz, 0.0, tx)))
 
+    def ring(inset, height):
+        # Adjacent normals are perpendicular at every corner of the outline.
+        points = []
+        for i, (x, z) in enumerate(outline_xz):
+            a, b = edges[i - 1][3], edges[i][3]
+            points.append((x - inset * (a[0] + b[0]), height, z - inset * (a[2] + b[2])))
+        return points
+
+    top = ring(rim, 24.0)
+    crest = ring(bevel, 24.0)
+    lip = ring(0, 24.0 - bevel)
+    wall = ring(0, lip_bottom)
+    bottom = ring(0, 0.0)
+    # Use every corner of the inset outline, avoiding T-junctions at the neck.
+    add_face(top, [top_uv(x, z) for x, _, z in top], (0, 1, 0), (1, 0, 0), (
+        0, 1, 2,  0, 2, 9,  0, 9, 11,  9, 10, 11,
+        2, 3, 8,  2, 8, 9,
+        3, 4, 5,  3, 5, 6,  3, 6, 8,  8, 6, 7,
+    ))
+
+    # Side rectangles follow bake_board_lite.py's two strip rows.
     for row_idx, group in enumerate((edges[:6], edges[6:])):
-        total_mm = sum(e[2] for e in group)
+        total_mm = sum(e[1] for e in group)
         avail_px = atlas_w - side_pad_x * (len(group) + 1)
         scale = avail_px / total_mm
         cur_x = side_pad_x
         py0 = side_rows_y[row_idx]
-        v_top = 1.0 - py0 / atlas_h
+        # Start below the mixed shell/backing texel at the bottom of the lip.
+        wall_start = math.ceil(side_row_h * (24.0 - lip_bottom) / 24.0) + 0.5
+        v_top = 1.0 - (py0 + wall_start) / atlas_h
         v_bot = 1.0 - (py0 + side_row_h) / atlas_h
-        for p0, p1, length in group:
+        for i, length, tangent, normal in group:
             pw = max(4.0, float(round(length * scale)))
             if cur_x + pw > atlas_w - side_pad_x:
                 pw = atlas_w - side_pad_x - cur_x
             u0, u1 = cur_x / atlas_w, (cur_x + pw) / atlas_w
-            tx, tz = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
-            normal = (-tz, 0.0, tx)
-            pts = [(p0[0], 0.0, p0[1]), (p1[0], 0.0, p1[1]), (p1[0], 24.0, p1[1]), (p0[0], 24.0, p0[1])]
-            uvs = [(u0, v_bot), (u1, v_bot), (u1, v_top), (u0, v_top)]
-            add_quad(pts, uvs, normal, (tx, 0.0, tz))
+            j = (i + 1) % n
+            add_face([bottom[i], bottom[j], wall[j], wall[i]],
+                     [(u0, v_bot), (u1, v_bot), (u1, v_top), (u0, v_top)], normal, tangent)
+
+            # Only the middle of the four-pixel shell band is continuous.
+            # Exclude the carved ends and leave room for bilinear filtering.
+            left, right = (cur_x + 8) / atlas_w, (cur_x + pw - 8) / atlas_w
+            low, high = 1 - (py0 + 3) / atlas_h, 1 - (py0 + 1) / atlas_h
+            shell_uv = [(left, low), (right, low), (right, high), (left, high)]
+            slope = tuple(v / math.sqrt(2) for v in (normal[0], 1, normal[2]))
+            for outer, inner, face_normal in (
+                (wall, lip, normal), (lip, crest, slope), (crest, top, (0, 1, 0))
+            ):
+                add_face([outer[i], outer[j], inner[j], inner[i]], shell_uv, face_normal, tangent)
             cur_x += pw + side_pad_x
 
     bounds = (-150.5, 0.0, -55.0, 150.5, 24.0, 55.0)
