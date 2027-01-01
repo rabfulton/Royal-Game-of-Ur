@@ -230,6 +230,14 @@ Item {
         target: sceneRoot.match
         function onRollingChanged() { sceneRoot.syncUserAnchor() }
     }
+    readonly property bool inTitleScreen: match.inTitleScreen
+    onInTitleScreenChanged: {
+        if (inTitleScreen) {
+            setPreset("table")
+            finishCameraMotion()
+            syncUserAnchor()
+        }
+    }
     property SceneEnvironment highEnvironment: null
     function ensureHighEnvironment() {
         if (highQuality && !highEnvironment)
